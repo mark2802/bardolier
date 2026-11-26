@@ -51,6 +51,11 @@
           "url": { "type": "string", "minLength": 1 }
         }
       }
+    },
+    "stale_agent_copy": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Host path of a self-installed Claude Code in the project's home (~/.local/bin/claude) that can shadow the image's; present only when there is one. Never deleted by bardolier. Additive (phase 41)."
     }
   }
 }

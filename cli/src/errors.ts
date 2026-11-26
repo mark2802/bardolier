@@ -58,6 +58,8 @@ const EXTENDED_ERROR_CODES = [
   'INSTALL_NO_WRITABLE_DIR',
   /** `install`'s target path already exists and is not a link this repo made; --force names it. */
   'INSTALL_PATH_OCCUPIED',
+  /** The publisher's current Claude Code release could not be fetched (`releases.ts`). */
+  'RELEASE_LOOKUP_FAILED',
   /** Anything that escaped as an unexpected exception. */
   'INTERNAL_ERROR',
 ] as const

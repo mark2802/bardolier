@@ -373,6 +373,17 @@ struct ProjectRow: View {
                             .foregroundStyle(.tertiary)
                     }
                     Spacer(minLength: 0)
+                    // Phase 41: running on an image `update` replaced, or a
+                    // self-installed agent in its home. Help text says which.
+                    if project.updatePending == true || project.staleAgentCopy == true {
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                            .font(.system(size: 9))
+                            .foregroundStyle(.orange)
+                            .help([
+                                project.updatePending == true ? "Updated image available — stop and start to apply." : nil,
+                                project.staleAgentCopy == true ? "A self-installed Claude Code in this project's home shadows the image's." : nil,
+                            ].compactMap { $0 }.joined(separator: " "))
+                    }
                     Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
                         .font(.system(size: 9))
                         .foregroundStyle(.secondary)

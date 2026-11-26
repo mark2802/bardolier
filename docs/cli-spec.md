@@ -168,7 +168,7 @@ attempted in a container by mistake.
 Every base image also carries **Claude Code** — the agent the whole tool exists
 to host, installed as a standalone binary on a system path rather than under
 `$HOME`, which is a mounted directory (§3, §9) — and the working kit (git,
-ripgrep, jq, curl) and **zsh with oh-my-zsh** (the interactive shell: pinned commit under
+ripgrep, jq, curl, make — `env.md` lists the full package set, read from the Dockerfile) and **zsh with oh-my-zsh** (the interactive shell: pinned commit under
 `/usr/local/share`, global `/etc/zsh/zshrc`, history in `$HOME`). Versions: §6, Images.
 
 `bardolier-web` also carries **Playwright with headless Chromium** (pinned `PLAYWRIGHT_VERSION`,
@@ -350,6 +350,8 @@ All commands accept `--json`. `<name>` is a project; `<svc>` a catalogue key.
   suppresses the app's shell-open (the CLI itself doesn't spawn terminals — it
   reports the exec command; see §6 shell). The human hint is that same exec, `-w` included. Each `up` also gives `home/.claude/settings.json`
   `attribution: {commit: "", pr: ""}` if it has no `attribution` key (§9).
+  Its output carries `stale_agent_copy` (a host path) when the project's
+  `home/.local/bin/claude` exists (§6 `update`); it is never deleted.
 - `bardolier down <name> [--no-handoff]` — stop + remove this project's containers.
   Data persists. Writes the handoff note first (§12) unless `--no-handoff`.
 - `bardolier delete <name> [--force] [--purge]` — remove containers, then the
@@ -400,8 +402,9 @@ All commands accept `--json`. `<name>` is a project; `<svc>` a catalogue key.
   `PROJECT_STOPPED`.
   `--root` swaps in `-u root -e HOME=/root` ahead of `-w`/`-it` — same
   container, same checks; `HOME` is reset so root's dotfiles stay out of the dev
-  user's `$HOME`. It is ephemeral: nothing installed
-  while root survives a `down`. Anything meant to persist belongs in
+  user's `$HOME`. The shell script starts with an `echo` to stderr warning that `/root`
+  and anything installed are lost at the next `down`, naming `deps add <project>`. It is
+  ephemeral: nothing installed while root survives a `down`. Anything meant to persist belongs in
   `extra_packages` (Deps, above).
 
 ### Volumes / disk
@@ -540,13 +543,32 @@ All commands accept `--json`. `<name>` is a project; `<svc>` a catalogue key.
 ### Images
 - `bardolier build [--archetype <a>] [--claude-code-version <v>]` — build base
   image(s) with host UID/GID build args. No arg builds all archetypes' bases.
-  Claude Code defaults to `latest`, resolved and checksum-verified against the
-  publisher's manifest at build time; `--claude-code-version <X.Y.Z>` pins an
-  exact release instead (e.g. to reproduce an old image, or isolate a
-  regression to a specific agent build) and is checksum-verified the same way.
-  Every other toolchain version in these images (Swift, Gradle, the Android
-  SDK, …) stays a fixed pin — this default applies to Claude Code alone.
-  Errors: `INVALID_ARGUMENT` for a malformed version.
+  Claude Code defaults to the publisher's current release, looked up by the
+  CLI and passed as an exact `X.Y.Z` (so Docker's cache misses exactly when a
+  release is new) and checksum-verified against the publisher's manifest;
+  `--claude-code-version <X.Y.Z>` pins one instead and skips the lookup. Every
+  image built carries the labels `bardolier.managed=1` and
+  `bardolier.claude_code=<X.Y.Z>`. Errors: `INVALID_ARGUMENT` for a malformed
+  version, `RELEASE_LOOKUP_FAILED`.
+- `bardolier update` — the only way Claude Code and OS packages move.
+  Toolchains (Swift, Gradle, the Android SDK, uv, Node, …) stay fixed `ARG`
+  pins and move only by a code change; `up` never checks for or applies an
+  update. In order: rebuild every base image that exists locally with
+  `--pull --no-cache` and the current release; rebuild, `--no-cache`, the
+  derived image of every distinct `(base_image, extra_packages)` set on a
+  readable root (an unreadable root is named in `skipped_roots`, and its
+  projects rebuild at their next `up`); `docker pull` each attached service's
+  catalogue image by its exact tag (patches, never a new major); remove the
+  images these superseded and untagged `bardolier.managed` images, each only if
+  no container uses it. A running container is untouched and switches at its
+  next `up` after a `down` (§7 `update_pending`). A failed step stops the
+  command with nothing rolled back; every step is safe to re-run. Output also
+  lists `stale_agent_copies`: a Claude Code self-installed in a project's
+  `home/.local/bin/claude`, which can shadow the image's — named, never
+  deleted. Errors `DOCKER_UNAVAILABLE`, `RELEASE_LOOKUP_FAILED`, `CONFIG_INVALID`.
+- `bardolier update --check` — read-only: per base image, whether it is
+  present, the Claude Code it was built with and when, against the current
+  release (`null` when the release server is unreachable — not an error).
 
 ### App support
 
@@ -589,6 +611,11 @@ changed to accommodate them.
       "state": "running",              // running | stopped | partial
       "root": "ssd",                    // configured root's name; additive
       "work_dir": "/Volumes/ssd/claude-projects/myapp/work", // §3; additive
+      // update_pending (additive): running on an image `update` has since
+      // replaced; false when stopped. stale_agent_copy (additive): home holds
+      // a self-installed Claude Code (§6 update).
+      "update_pending": false,
+      "stale_agent_copy": false,
       "services": [
         {
           "key": "postgres",
@@ -731,7 +758,7 @@ are filed under that folder.
   them only when a task needs them.
 - `docs/env.md` — the environment, in terms that reproduce it **without**
   bardolier: base OS, toolchain versions (read from the bundled Dockerfile's
-  `ARG` pins, so they cannot drift; not Claude Code's, as builds default to `latest`), `extra_packages`, the `/work` `/data` `/local`
+  `ARG` pins, so they cannot drift; not Claude Code's, as builds default to the current release), `extra_packages`, the `/work` `/data` `/local`
   `$HOME` filesystem, attached services (image, in-network `name:port`, env), the
   published dev-server and extra ports as container ports, and the archetype
   boundary. Never a host port (machine-specific), and bardolier appears only in a

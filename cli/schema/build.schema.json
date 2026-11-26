@@ -30,7 +30,7 @@
           },
           "claudeCodeVersion": {
             "type": "string",
-            "description": "The Claude Code version passed to this build — `latest` by default, or the exact X.Y.Z --claude-code-version asked for. Present whenever status is built; absent for unavailable."
+            "description": "The Claude Code version installed by this build, always X.Y.Z: the publisher's current release, resolved at build time, unless --claude-code-version named one. Present whenever status is built; absent for unavailable."
           }
         }
       }

@@ -33,6 +33,7 @@ import { renderUp, runUp } from './up.ts'
 import { renderDown, runDown } from './down.ts'
 import { renderDelete, runDelete } from './delete.ts'
 import { renderBuild, runBuild } from './build.ts'
+import { renderUpdate, renderUpdateCheck, runUpdate, runUpdateCheck } from './update.ts'
 import { renderEnv, runEnv } from './env.ts'
 import { renderShell, renderShellPrint, runShell } from './shell.ts'
 import {
@@ -812,16 +813,31 @@ export const COMMANDS: readonly CommandNode[] = [
         name: '--claude-code-version',
         arg: '<v>',
         description:
-          'Claude Code version to install — defaults to `latest`. Pass an exact `X.Y.Z` to pin, e.g. to reproduce an old image. Always checksum-verified either way.',
+          'Claude Code version to install — defaults to the current release, looked up at build time. Pass an exact `X.Y.Z` to pin, e.g. to reproduce an old image. Always checksum-verified either way.',
       },
     ],
-    errors: ['DOCKER_UNAVAILABLE', 'INVALID_ARGUMENT'],
+    errors: ['DOCKER_UNAVAILABLE', 'INVALID_ARGUMENT', 'RELEASE_LOOKUP_FAILED'],
     run: async (inv) => {
       noArgs(inv, 'build')
       return output(
         await runBuild(createContext(), stringFlag(inv, '--archetype'), stringFlag(inv, '--claude-code-version')),
         renderBuild,
       )
+    },
+  },
+  {
+    path: ['update'],
+    group: 'Images',
+    usage: 'update [--check]',
+    summary:
+      'Refresh Claude Code and OS packages: rebuild built base images and every derived image on a readable root, re-pull service images by tag, remove what they replace.',
+    flags: [{ name: '--check', description: 'Read-only: installed vs current Claude Code per base image, and when each was built.' }],
+    errors: ['DOCKER_UNAVAILABLE', 'RELEASE_LOOKUP_FAILED', 'CONFIG_INVALID'],
+    run: async (inv) => {
+      noArgs(inv, 'update')
+      return boolFlag(inv, '--check')
+        ? output(await runUpdateCheck(createContext()), renderUpdateCheck)
+        : output(await runUpdate(createContext()), renderUpdate)
     },
   },
 ]

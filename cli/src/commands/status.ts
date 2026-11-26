@@ -22,14 +22,33 @@ import { scanVolumes } from '../volumes.ts'
 import { connectionHint } from '../catalogue.ts'
 import { appUrl } from '../services.ts'
 import { attachedExtraPorts } from '../extraports.ts'
-import { workDir } from '../layout.ts'
+import { homeDir, workDir } from '../layout.ts'
+import { staleAgentCopy } from '../agent-settings.ts'
+import { selectedImage } from '../deps.ts'
+import type { Docker } from '../docker.ts'
 import type { Status, StatusProject, StatusService } from '../model/status.ts'
 import type { ServiceCatalogue } from '../model/catalogue.ts'
+
+/**
+ * Whether a running dev container's image is no longer the one its tag names —
+ * `update` rebuilt it underneath (phase 41). Best-effort: `status` must not fail,
+ * so an unanswerable question is "no".
+ */
+async function updatePending(docker: Docker, project: DiscoveredProject): Promise<boolean> {
+  try {
+    const running = await docker.containerImageId(devContainerName(project.name))
+    const current = (await docker.inspectImage(selectedImage(project.manifest)))?.id ?? null
+    return running !== null && current !== null && running !== current
+  } catch {
+    return false
+  }
+}
 
 function buildProject(
   project: DiscoveredProject,
   running: Set<string>,
   catalogue: ServiceCatalogue | null,
+  pending: boolean,
 ): StatusProject {
   const { name, manifest } = project
   const attached = Object.entries(manifest.services ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
@@ -68,6 +87,8 @@ function buildProject(
     extra_ports: attachedExtraPorts(manifest),
     root: project.root,
     work_dir: workDir(project.dir),
+    update_pending: pending,
+    stale_agent_copy: staleAgentCopy(homeDir(project.dir)) !== null,
   }
 }
 
@@ -115,7 +136,16 @@ export async function collectStatus(ctx: Context, projectName?: string | null): 
       last_indexed: root.mounted ? null : (readRootIndex(ctx.loaded.path, root)?.scanned ?? null),
     })),
     docker: { available: dockerAvailable },
-    projects: selected.map((project) => buildProject(project, running, catalogue)),
+    projects: await Promise.all(
+      selected.map(async (project) =>
+        buildProject(
+          project,
+          running,
+          catalogue,
+          running.has(devContainerName(project.name)) && (await updatePending(ctx.docker, project)),
+        ),
+      ),
+    ),
     orphaned_volumes: await orphanedVolumes(ctx, discovery.mounted, dockerAvailable),
   }
 }
@@ -163,6 +193,8 @@ export function renderStatus(status: Status): string[] {
     lines.push(`  dev container: ${project.dev_container ?? '—'}`)
     if (project.app_url) lines.push(`  dev server:    ${project.app_url}`)
     for (const port of project.extra_ports ?? []) lines.push(`  ${port.name}:   ${port.url}`)
+    if (project.update_pending) lines.push('  update pending: `down` then `up` to start on the refreshed image')
+    if (project.stale_agent_copy) lines.push('  ! a self-installed Claude Code in home/.local/bin can shadow the image\'s')
     if (project.services.length === 0) {
       lines.push('  services: none')
     } else {

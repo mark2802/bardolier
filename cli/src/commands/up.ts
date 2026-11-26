@@ -39,7 +39,7 @@ import type { ProjectManifest } from '../model/project.ts'
 import type { ServiceCatalogue } from '../model/catalogue.ts'
 import { composePath, observeProject, regenerateCompose, requireProject, writeManifest } from '../workspace.ts'
 import { ensureProjectDirs, homeDir } from '../layout.ts'
-import { ensureAttributionDefault } from '../agent-settings.ts'
+import { ensureAttributionDefault, staleAgentCopy } from '../agent-settings.ts'
 import { quoted, shellExec } from './shell.ts'
 
 /** The catalogue is needed only when something is attached (§4.1 chain can fail). */
@@ -216,6 +216,7 @@ export async function runUp(ctx: Context, request: UpRequest): Promise<UpOutput>
     services.push({ key, host_port: attachment.host_port, container_port: definition.container_port })
   }
 
+  const stale = staleAgentCopy(homeDir(dir))
   return {
     project: manifest.name,
     state: after.state,
@@ -227,6 +228,7 @@ export async function runUp(ctx: Context, request: UpRequest): Promise<UpOutput>
     app_port: manifest.app_port ?? null,
     app_url: appUrl(manifest) ?? null,
     extra_ports: attachedExtraPorts(manifest),
+    ...(stale === null ? {} : { stale_agent_copy: stale }),
   }
 }
 
@@ -247,6 +249,9 @@ export function renderUp(output: UpOutput, workdir: string): string[] {
   if (output.app_url) lines.push(`  dev server:    ${output.app_url}`)
   for (const port of output.extra_ports ?? []) lines.push(`  ${port.name}:   ${port.url}`)
   if (output.compose_regenerated) lines.push('  (docker-compose.yml regenerated from project.yml)')
+  if (output.stale_agent_copy) {
+    lines.push(`  ! a self-installed Claude Code at ${output.stale_agent_copy} can shadow the image's; delete it to use the image's version`)
+  }
   if (output.state !== 'running') {
     lines.push('')
     lines.push(`Not everything came up — run \`bardolier status ${output.project}\` for detail.`)

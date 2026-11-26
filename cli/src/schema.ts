@@ -27,6 +27,8 @@ export const SCHEMA_NAMES = [
   'down',
   'delete',
   'build',
+  'update',
+  'update-check',
   'service-add',
   'service-remove',
   'service-list',

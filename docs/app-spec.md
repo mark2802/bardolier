@@ -231,6 +231,12 @@ and a pulse on the same glyph while busy, never a swapped symbol.
   a name field prefilled from the chosen folder's volume name once a folder is
   picked (a courtesy; `root add` can default from the basename itself).
 - Terminal app for shell-open, and a start-auto-opens-shell toggle (default ON).
+- **Updates**: `bardolier update --check`'s current Claude Code release and, per
+  built base image, the version it carries and when it was built, with an
+  **Update** button that runs `bardolier update` and then names the running
+  projects that take the new image at their next start (`update_pending`). The
+  project row marks those, and any with `stale_agent_copy`, with an icon whose
+  help says which. Nothing is restarted for the user.
 
 Roots are read with `bardolier root list` and written with `bardolier root
 add | remove` (`cli-spec.md` §6, §8 — list-valued, so `config set` cannot touch
@@ -295,6 +301,9 @@ the contract; it never re-derives it.
 - `ClonePanel` (§8.1) mirrors `NewProjectPanel`, and disables its
   `--with-content` checkbox — with a reason — while the source is running,
   rather than disabling the panel or stopping the project.
+- `PreferencesPanel`'s Updates section (§12) reads `store.updateCheck` and
+  calls `store.updateImages()`; the restart list is `status`'s
+  `update_pending`, never inferred from versions in Swift.
 - `MovePanel` (§8.2) is a root picker and a button — `move` has nothing else to
   decide. Unlike `ClonePanel`, a running source disables the panel's one action
   with a reason rather than one control inside it, and the picker offers only

@@ -64,6 +64,13 @@ export type StatusProject = {
    * Additive.
    */
   work_dir?: string
+  /**
+   * True when the project is running on an image `update` has since replaced:
+   * it switches at its next `up` after a `down`. False when stopped. Additive.
+   */
+  update_pending?: boolean
+  /** True when the project's `$HOME` holds a self-installed Claude Code (`~/.local/bin/claude`). Additive. */
+  stale_agent_copy?: boolean
 }
 
 /** One configured root's readable state. */

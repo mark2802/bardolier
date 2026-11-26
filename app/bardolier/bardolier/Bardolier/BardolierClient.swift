@@ -215,6 +215,17 @@ nonisolated struct BardolierClient: Sendable {
         try await run(["build"] + (archetype.map { ["--archetype", $0.rawValue] } ?? []))
     }
 
+    /// Refresh Claude Code and OS packages (phase 41). Slow — a `--no-cache`
+    /// rebuild of every base image built here. Running projects are untouched.
+    func update() async throws -> UpdateOutput {
+        try await run(["update"])
+    }
+
+    /// Read-only: installed vs current Claude Code per base image.
+    func updateCheck() async throws -> UpdateCheckOutput {
+        try await run(["update", "--check"])
+    }
+
     /// Cheapest possible round trip — used to prove the resolved binary works.
     func version() async throws -> VersionOutput {
         try await run(["--version"])

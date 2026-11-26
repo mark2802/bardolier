@@ -185,6 +185,8 @@ describe('new (cli-spec.md §6, §10)', () => {
       // Never localhost: services are reached by name over the network (§5).
       assert.ok(env.includes('`postgres:5432`') && env.includes('POSTGRES_DB=myapp'))
       assert.ok(env.includes('/data'), `${archetype} env.md does not describe the layout`)
+      assert.match(env, /^- OS packages: .*\bmake\b.*\bripgrep\b/m, `${archetype} env.md lists the image's packages`)
+      assert.ok(!env.includes('ca-certificates'))
       assert.equal(env.includes('Playwright (Chromium only)'), archetype === 'web' || archetype === 'library', `${archetype} env.md Playwright line`)
       // Reproducible without the tool: no host ports, no bardolier commands; one footer.
       assert.ok(!/bardolier (status|up|down|service|shell)/.test(env))

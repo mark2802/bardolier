@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bardolier.local/schema/update.schema.json",
+  "title": "bardolier update output",
+  "description": "What `bardolier update` refreshed. cli-spec.md §6 (Images); phase 41.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["claude_code_version", "bases", "derived", "services", "removed", "skipped_roots", "stale_agent_copies"],
+  "properties": {
+    "claude_code_version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$", "description": "The Claude Code release every refreshed base image now carries." },
+    "bases": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["image", "status"],
+        "properties": {
+          "image": { "type": "string", "enum": ["bardolier-web", "bardolier-ios", "bardolier-and"] },
+          "status": { "type": "string", "enum": ["updated", "not_built", "unavailable"], "description": "not_built: no local image to refresh; unavailable: no Dockerfile." }
+        }
+      }
+    },
+    "derived": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["tag", "base_image", "packages", "projects"],
+        "properties": {
+          "tag": { "type": "string" },
+          "base_image": { "type": "string", "enum": ["bardolier-web", "bardolier-ios", "bardolier-and"] },
+          "packages": { "type": "array", "items": { "type": "string" } },
+          "projects": { "type": "array", "items": { "type": "string" }, "description": "Projects on readable roots that start from this image." }
+        }
+      }
+    },
+    "services": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["image", "changed"],
+        "properties": {
+          "image": { "type": "string", "description": "The catalogue's image reference, pulled by that exact tag." },
+          "changed": { "type": "boolean", "description": "Whether the pull brought a different image." }
+        }
+      }
+    },
+    "removed": { "type": "array", "items": { "type": "string" }, "description": "Image IDs removed because a rebuild or pull superseded them." },
+    "skipped_roots": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "path"],
+        "properties": { "name": { "type": "string" }, "path": { "type": "string" } }
+      },
+      "description": "Roots that could not be read; their projects rebuild at their next up."
+    },
+    "stale_agent_copies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["project", "path"],
+        "properties": {
+          "project": { "type": "string" },
+          "path": { "type": "string", "description": "Host path of a self-installed Claude Code in the project's home, for the owner to delete." }
+        }
+      }
+    }
+  }
+}

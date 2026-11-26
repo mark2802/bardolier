@@ -18,7 +18,7 @@ import type { CatalogueService } from './model/catalogue.ts'
 import type { ProjectManifest } from './model/project.ts'
 import { interpolate } from './compose.ts'
 import { BardolierError } from './errors.ts'
-import { imageToolchain } from './images.ts'
+import { imagePackages, imageToolchain } from './images.ts'
 import { CONTAINER_DATA, CONTAINER_LOCAL, CONTAINER_WORK, WORK_DIR } from './layout.ts'
 
 export const REPOSITORY_URL = 'https://github.com/mark2802/bardolier'
@@ -235,6 +235,7 @@ export function envMd(manifest: ProjectManifest, services: readonly EnvService[]
   const toolchain = Object.entries(imageToolchain(manifest.base_image)).map(
     ([arg, version]) => `- ${TOOL_LABEL[arg] ?? arg}: ${version}`,
   )
+  const kit = imagePackages(manifest.base_image)
   const extras = manifest.extra_packages ?? []
   const appPort = ARCHETYPE_APP_PORT[archetype]
   const extraPorts = Object.entries(manifest.extra_ports ?? {}).sort(([a], [b]) => a.localeCompare(b))
@@ -242,12 +243,15 @@ export function envMd(manifest: ProjectManifest, services: readonly EnvService[]
   const out: string[] = [`# Environment — ${name}`, '']
   out.push(
     'Development runs in a Linux container as a non-root user with the host user’s uid,',
-    `on ${BASE_OS[manifest.base_image] ?? manifest.base_image}. The agent (Claude Code), git, ripgrep, jq and curl are installed.`,
+    `on ${BASE_OS[manifest.base_image] ?? manifest.base_image}. The agent (Claude Code) is installed.`,
     '',
     '## Toolchain',
     '',
     ...toolchain,
+    ...(kit.length > 0 ? [`- OS packages: ${kit.join(', ')}`] : []),
     ...(extras.length > 0 ? [`- Extra apt packages: ${extras.join(', ')}`] : []),
+    '',
+    'There is no sudo, and a package installed by hand is lost when the container is recreated: ask the human to add an OS package the project needs to the image.',
     '',
     '## Filesystem',
     '',

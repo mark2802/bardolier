@@ -28,6 +28,7 @@ import {
   project,
   sandboxes,
   stubDocker,
+  STUB_CLAUDE_CODE,
 } from './helpers.ts'
 
 const sandbox = sandboxes()
@@ -47,7 +48,7 @@ describe('build (cli-spec.md §6, Images)', () => {
     const call = docker.calls[0]
     assert.ok(call?.kind === 'build')
     assert.equal(call.request.tag, 'bardolier-web:latest')
-    assert.deepEqual(call.request.args, { HOST_UID: '501', HOST_GID: '20', CLAUDE_CODE_VERSION: 'latest' })
+    assert.deepEqual(call.request.args, { HOST_UID: '501', HOST_GID: '20', CLAUDE_CODE_VERSION: STUB_CLAUDE_CODE })
     assert.ok(call.request.dockerfile.endsWith(join('bardolier-web', 'Dockerfile')))
   })
 
@@ -145,10 +146,10 @@ describe('every archetype now has a base image (cli-spec.md §4.3)', () => {
       ],
     )
     // Every build carries the host identity — the point of the command —
-    // plus the Claude Code pin, defaulted to `latest`.
+    // plus the Claude Code pin, defaulted to the current release.
     for (const call of docker.calls) {
       assert.ok(call.kind === 'build')
-      assert.deepEqual(call.request.args, { HOST_UID: '501', HOST_GID: '20', CLAUDE_CODE_VERSION: 'latest' })
+      assert.deepEqual(call.request.args, { HOST_UID: '501', HOST_GID: '20', CLAUDE_CODE_VERSION: STUB_CLAUDE_CODE })
     }
   })
 
@@ -240,20 +241,53 @@ describe('bardolier-and is pinned to linux/amd64, consistently (images.ts)', () 
   })
 })
 
-// ── Claude Code defaults to `latest`; `--claude-code-version` pins it ─────────
-describe('`build --claude-code-version` (default `latest`, pin with an exact release)', () => {
-  test('unset defaults to `latest`, passed to every image and reported in the output', async () => {
+// ── Claude Code defaults to the current release; `--claude-code-version` pins it ─
+describe('`build --claude-code-version` (default: the current release, resolved; pin with an exact one)', () => {
+  test('unset resolves the current release to X.Y.Z, so the cache misses exactly when it is new (phase 41)', async () => {
     const box = sandbox()
     const docker = stubDocker()
     const result = await runBuild(makeContext(box, docker), undefined)
     assert.deepEqual(
       result.images.map((image) => image.claudeCodeVersion),
-      ['latest', 'latest', 'latest'],
+      [STUB_CLAUDE_CODE, STUB_CLAUDE_CODE, STUB_CLAUDE_CODE],
     )
     for (const call of docker.calls) {
       assert.ok(call.kind === 'build')
-      assert.deepEqual(call.request.args, { HOST_UID: '501', HOST_GID: '20', CLAUDE_CODE_VERSION: 'latest' })
+      assert.deepEqual(call.request.args, { HOST_UID: '501', HOST_GID: '20', CLAUDE_CODE_VERSION: STUB_CLAUDE_CODE })
     }
+  })
+
+  test('`latest` named explicitly is resolved the same way', async () => {
+    const box = sandbox()
+    const docker = stubDocker()
+    const result = await runBuild(makeContext(box, docker), 'web', 'latest')
+    assert.equal(result.images[0]?.claudeCodeVersion, STUB_CLAUDE_CODE)
+  })
+
+  test('every build is labelled as bardolier\'s, with the Claude Code it carries, and refreshes nothing', async () => {
+    const box = sandbox()
+    const docker = stubDocker()
+    await runBuild(makeContext(box, docker), 'web')
+    const call = docker.calls[0]
+    assert.ok(call?.kind === 'build')
+    assert.deepEqual(call.request.labels, { 'bardolier.managed': '1', 'bardolier.claude_code': STUB_CLAUDE_CODE })
+    assert.equal(call.request.pull, undefined)
+    assert.equal(call.request.noCache, undefined)
+  })
+
+  test('a release server that cannot be reached is RELEASE_LOOKUP_FAILED; an exact pin needs no lookup', async () => {
+    const box = sandbox()
+    const releases = {
+      latestClaudeCode: async (): Promise<string> => {
+        throw new BardolierError('RELEASE_LOOKUP_FAILED', 'offline')
+      },
+    }
+    await assert.rejects(
+      () => runBuild(makeContext(box, stubDocker(), { releases }), 'web'),
+      (error: unknown) => error instanceof BardolierError && error.code === 'RELEASE_LOOKUP_FAILED',
+    )
+    const pinned = await runBuild(makeContext(box, stubDocker(), { releases }), 'web', '2.1.999')
+    assert.equal(pinned.images[0]?.claudeCodeVersion, '2.1.999')
   })
 
   test('an exact `X.Y.Z` pins it instead, passed through to every image and the output', async () => {

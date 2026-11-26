@@ -157,6 +157,18 @@ export type StubDockerOptions = {
    * plugin to stop.
    */
   readonly onStopEngine?: () => void
+  /**
+   * Local images for `inspectImage`, keyed by reference (`bardolier-web:latest`).
+   * A `build` or `pull` of a listed reference gives it a fresh ID (`<ref>#<n>`),
+   * modelling a rebuild that produced a new image; the old ID turns dangling.
+   */
+  readonly imageInfo?: Readonly<Record<string, { readonly id?: string; readonly created?: string; readonly labels?: Record<string, string> }>>
+  /** Container name → the image ID it was created from. */
+  readonly containerImages?: Readonly<Record<string, string>>
+  /** Untagged image IDs carrying the managed label, before anything runs. */
+  readonly dangling?: readonly string[]
+  /** Image IDs `removeImageId` refuses, as Docker does for one a container uses. */
+  readonly imagesInUse?: readonly string[]
 }
 
 /** One recorded mutation. */
@@ -164,6 +176,8 @@ export type DockerCall =
   | { readonly kind: 'up'; readonly target: ComposeTarget }
   | { readonly kind: 'down'; readonly target: ComposeTarget }
   | { readonly kind: 'build'; readonly request: BuildRequest }
+  | { readonly kind: 'pull'; readonly ref: string }
+  | { readonly kind: 'removeImageId'; readonly id: string }
   | { readonly kind: 'ensureVolume'; readonly name: string; readonly labels: Readonly<Record<string, string>> }
   | { readonly kind: 'removeVolume'; readonly name: string }
   | { readonly kind: 'removeContainer'; readonly name: string }
@@ -188,6 +202,22 @@ export function stubDocker(options: StubDockerOptions = {}): StubDocker {
     volumes.set(volume.name, volume)
   }
   const inUse = new Set(options.volumesInUse ?? [])
+  const imageInfo = new Map(
+    Object.entries(options.imageInfo ?? {}).map(([ref, info]) => [
+      ref,
+      { id: info.id ?? `${ref}#0`, created: info.created ?? '2026-10-19T00:00:00Z', labels: info.labels ?? {} },
+    ]),
+  )
+  // id → labels; the options' IDs count as carrying the managed label.
+  const dangling = new Map<string, Record<string, string>>((options.dangling ?? []).map((id) => [id, { 'bardolier.managed': '1' }]))
+  let generation = 0
+  /** A build or pull replaces the reference's image; the old one is left untagged. */
+  const replace = (ref: string, labels: Record<string, string> = {}) => {
+    const old = imageInfo.get(ref)
+    if (old) dangling.set(old.id, old.labels)
+    generation += 1
+    imageInfo.set(ref, { id: `${ref}#${generation}`, created: '2026-11-26T00:00:00Z', labels: { ...(old?.labels ?? {}), ...labels } })
+  }
   const execScript =
     options.exec ?? (() => ({ code: 1, stdout: '', stderr: 'stubDocker: no exec script configured' }))
 
@@ -237,6 +267,24 @@ export function stubDocker(options: StubDockerOptions = {}): StubDocker {
     async build(request) {
       requireAvailable(`build ${request.tag}`)
       calls.push({ kind: 'build', request })
+      replace(request.tag, { ...(request.labels ?? {}) })
+    },
+    async pull(ref) {
+      requireAvailable(`pull ${ref}`)
+      calls.push({ kind: 'pull', ref })
+      replace(ref)
+    },
+    inspectImage: async (ref) => imageInfo.get(ref) ?? null,
+    containerImageId: async (name) => options.containerImages?.[name] ?? null,
+    danglingImages: async (label) => {
+      const [key = '', value = ''] = label.split('=')
+      return [...dangling].filter(([, labels]) => labels[key] === value).map(([id]) => id).sort()
+    },
+    async removeImageId(id) {
+      if (options.imagesInUse?.includes(id)) return false
+      calls.push({ kind: 'removeImageId', id })
+      dangling.delete(id)
+      return true
     },
     async ensureVolume(name, labels) {
       requireAvailable(`create volume ${name}`)
@@ -417,6 +465,9 @@ export type ContextOverrides = Omit<ContextOptions, 'path' | 'home' | 'env' | 'd
   readonly env?: Record<string, string>
 }
 
+/** What the stubbed release server calls the current Claude Code release. */
+export const STUB_CLAUDE_CODE = '2.1.300'
+
 /** A Context wired to the sandbox: no real SSD, no real Docker, no real $HOME. */
 export function makeContext(
   sandbox: Sandbox,
@@ -459,6 +510,8 @@ export function makeContext(
     // at all, and a test of doctor's `cli` finding overrides it explicitly.
     cli: { installed: () => ({ dir: '/opt/homebrew/bin', path: '/opt/homebrew/bin/bardolier' }) },
     host: { uid: 501, gid: 20 },
+    // Never the network: a fixed "current release", so a build's argv is assertable.
+    releases: { latestClaudeCode: async () => STUB_CLAUDE_CODE },
     now: () => FIXED_NOW,
     // Nothing in a test may actually sleep; a test that wants to see the waits
     // passes its own `stubWait()`.

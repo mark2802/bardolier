@@ -514,5 +514,43 @@ fi
 
 $BARDOLIER down pybits >/dev/null 2>&1 || true
 
+# ── 8. `update` (phase 41) ────────────────────────────────────────────────────
+head "8. update: a running project keeps its image, the next start takes the new one"
+
+if [ "${IMAGES_QUICK:-0}" = "1" ]; then
+  skip "IMAGES_QUICK=1 — skipped \`update\` (a --no-cache rebuild of every base image built here)"
+else
+  $BARDOLIER up pybits --no-shell >/dev/null 2>&1 || bad "\`up pybits\` failed before the update"
+  printf '    updating (--pull --no-cache: every base image built on this machine)\n'
+  if UPDATE="$($BARDOLIER update --json 2>"$TMP/update.err")"; then
+    schema_assert update "$UPDATE" && ok "update --json validates against update.schema.json" || bad "update output does not match its schema"
+    json_assert "$UPDATE" "d.bases.find((b) => b.image === 'bardolier-web').status === 'updated'" \
+      && ok "bardolier-web was rebuilt" || bad "bardolier-web was not rebuilt: $UPDATE"
+  else
+    bad "\`bardolier update\` failed:"
+    tail -8 "$TMP/update.err" | sed 's/^/      /'
+  fi
+
+  STATUS="$($BARDOLIER status pybits --json)"
+  json_assert "$STATUS" "d.projects[0].update_pending === true" \
+    && ok "the running project is update_pending, and was not restarted" || bad "pybits should be update_pending after update"
+
+  CHECK="$($BARDOLIER update --check --json)"
+  schema_assert update-check "$CHECK" || bad "update --check output does not match its schema"
+  WANT="$(node -e "const d = JSON.parse(process.argv[1]); process.stdout.write(d.images.find((i) => i.image === 'bardolier-web').claude_code_version ?? '')" "$CHECK")"
+  GOT="$(docker run --rm bardolier-web:latest claude --version 2>/dev/null | head -1)"
+  case "$GOT" in
+    "$WANT"*) ok "a fresh container runs the Claude Code update --check reports ($WANT)" ;;
+    *) bad "update --check says $WANT, the image runs ${GOT:-nothing}" ;;
+  esac
+
+  $BARDOLIER down pybits >/dev/null 2>&1 || true
+  $BARDOLIER up pybits --no-shell >/dev/null 2>&1 || bad "\`up pybits\` failed after the update"
+  STATUS="$($BARDOLIER status pybits --json)"
+  json_assert "$STATUS" "d.projects[0].update_pending === false" \
+    && ok "after down and up it runs the refreshed image" || bad "pybits is still update_pending after down + up"
+  $BARDOLIER down pybits >/dev/null 2>&1 || true
+fi
+
 # ── Summary ───────────────────────────────────────────────────────────────────
 summary "Images"

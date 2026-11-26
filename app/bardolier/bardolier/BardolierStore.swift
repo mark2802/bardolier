@@ -134,6 +134,8 @@ final class BardolierStore: ObservableObject {
     @Published private(set) var catalogue: CatalogueOutput?
     /// The effective CLI config — what Preferences edits (§12).
     @Published private(set) var cliConfig: ConfigGetOutput?
+    /// The last `bardolier update --check` — Preferences' Updates row (§12).
+    @Published private(set) var updateCheck: UpdateCheckOutput?
     /// The most recent failure, already reduced to a human sentence (§13).
     @Published private(set) var lastError: BardolierFailure?
     /// The result of the last action worth reporting — an assigned host port,
@@ -388,6 +390,39 @@ final class BardolierStore: ObservableObject {
         } catch {
             return projects.map(\.name)
         }
+    }
+
+    /// Preferences' Updates row. Read-only, so not an activity.
+    func loadUpdateCheck() async {
+        do {
+            updateCheck = try await client.updateCheck()
+        } catch let failure as BardolierFailure {
+            lastError = failure
+        } catch {
+            lastError = .unexpectedFailure(exitCode: -1, stdout: "", stderr: String(describing: error))
+        }
+    }
+
+    /// Running projects whose image `update` has since replaced (§12).
+    var updatePendingProjects: [String] {
+        projects.filter { $0.updatePending == true }.map(\.name)
+    }
+
+    /// `bardolier update` (phase 41). Restarts nothing: the notice names the
+    /// running projects that take the new image at their next start.
+    func updateImages() async {
+        let result = await perform("Updating images") { client in
+            try await client.update()
+        }
+        guard let result else { return }
+        let pending = updatePendingProjects
+        var text = "Updated to Claude Code \(result.claudeCodeVersion)."
+        if !pending.isEmpty { text += " Restart to apply: \(pending.joined(separator: ", "))." }
+        if !result.staleAgentCopies.isEmpty {
+            text += " A self-installed Claude Code shadows the image's in: \(result.staleAgentCopies.map(\.project).joined(separator: ", "))."
+        }
+        notice = text
+        await loadUpdateCheck()
     }
 
     func loadConfig() async {

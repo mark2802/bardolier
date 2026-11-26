@@ -32,17 +32,25 @@ export const SHELL_ARGV = ['sh', '-c', 'command -v zsh >/dev/null && exec zsh ||
  * `docker exec` overriding the image's USER for this one exec (ephemeral), and
  * `-e HOME=/root` stops root's zsh writing root-owned dotfiles into the dev
  * user's `$HOME` (`/state/home`, which `docker exec -u root` would otherwise keep).
+ * A root shell prints a warning first, inside the shell itself, so it reaches the
+ * app's terminal and a pasted `--print` alike: an agent run there loses its login
+ * and memory with `/root`, and an `apt-get install` is gone at the next `down`.
  */
-export function shellExec(container: string, workdir: string, root = false): string[] {
+export function shellExec(container: string, workdir: string, rootProject?: string): string[] {
   return [
     'docker',
     'exec',
-    ...(root ? ['-u', 'root', '-e', 'HOME=/root'] : []),
+    ...(rootProject === undefined ? [] : ['-u', 'root', '-e', 'HOME=/root']),
     ...(workdir === CONTAINER_WORK ? [] : ['-w', workdir]),
     '-it',
     container,
-    ...SHELL_ARGV,
+    ...(rootProject === undefined ? SHELL_ARGV : ['sh', '-c', `${rootWarning(rootProject)}; ${SHELL_ARGV[2]}`]),
   ]
+}
+
+/** The `echo` a root shell starts with. No `'`, so `--print`'s single quotes need no escaping. */
+export function rootWarning(project: string): string {
+  return `echo "bardolier: root shell. /root and anything installed here are lost at the next down; run the agent as the dev user, and add OS packages with: bardolier deps add ${project} <package>" >&2`
 }
 
 export async function runShell(
@@ -76,7 +84,7 @@ export async function runShell(
   return {
     project: project.name,
     container,
-    exec: shellExec(container, workdir, options.root),
+    exec: shellExec(container, workdir, options.root ? project.name : undefined),
     workdir,
   }
 }
