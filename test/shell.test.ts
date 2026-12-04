@@ -84,7 +84,7 @@ describe('shell (cli-spec.md §6, Shell)', () => {
     await project(ctx, 'alpha')
 
     const output = await runShell(ctx, 'alpha', { root: true })
-    assert.deepEqual(output.exec, ['docker', 'exec', '-u', 'root', '-e', 'HOME=/root', '-w', '/work/alpha', '-it', 'bardolier-alpha', 'sh', '-c', 'command -v zsh >/dev/null && exec zsh || exec bash'])
+    assert.deepEqual(output.exec, ['docker', 'exec', '-u', 'root', '-e', 'HOME=/root', '-w', '/work/alpha', '-it', 'bardolier-alpha', 'sh', '-c', 'echo "bardolier: root shell. /root and anything installed here are lost at the next down; run the agent as the dev user, and add OS packages with: bardolier deps add alpha <package>" >&2; command -v zsh >/dev/null && exec zsh || exec bash'])
     assert.ok(validate('shell', output).valid)
   })
 
@@ -184,7 +184,7 @@ describe('pasteable rendering', () => {
 
     const out = await runShell(ctx, 'alpha', { root: true })
     assert.deepEqual(renderShellPrint(out), [
-      `docker exec -u root -e HOME=/root -w /work/alpha -it bardolier-alpha sh -c 'command -v zsh >/dev/null && exec zsh || exec bash'`,
+      `docker exec -u root -e HOME=/root -w /work/alpha -it bardolier-alpha sh -c 'echo "bardolier: root shell. /root and anything installed here are lost at the next down; run the agent as the dev user, and add OS packages with: bardolier deps add alpha <package>" >&2; command -v zsh >/dev/null && exec zsh || exec bash'`,
     ])
   })
 

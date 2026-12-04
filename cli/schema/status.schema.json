@@ -162,6 +162,14 @@
           "type": "string",
           "description": "<dir>/work — where repositories live and the dev container works (§4.2). Reported for the same reason dir is: the app must never compose a path. Additive.",
           "minLength": 1
+        },
+        "update_pending": {
+          "type": "boolean",
+          "description": "True when the project is running on an image `update` has since replaced; it switches at its next up after a down. False when stopped. Additive (phase 41)."
+        },
+        "stale_agent_copy": {
+          "type": "boolean",
+          "description": "True when the project's home holds a self-installed Claude Code (~/.local/bin/claude) that can shadow the image's. Additive (phase 41)."
         }
       }
     },

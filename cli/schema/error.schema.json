@@ -42,6 +42,7 @@
             "INSUFFICIENT_SPACE",
             "INSTALL_NO_WRITABLE_DIR",
             "INSTALL_PATH_OCCUPIED",
+            "RELEASE_LOOKUP_FAILED",
             "INTERNAL_ERROR"
           ]
         },

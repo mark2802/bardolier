@@ -35,6 +35,11 @@ for image in bardolier-web bardolier-ios bardolier-and; do
   else
     bad "$image installs the agent where the home volume would hide or duplicate it"
   fi
+  if grep -q '^ENV DISABLE_AUTOUPDATER=1$' "$DF"; then
+    ok "$image turns the agent's auto-updater off (a copy in \$HOME would shadow the image's)"
+  else
+    bad "$image leaves the auto-updater on — it installs into \$HOME and survives every rebuild"
+  fi
 done
 
 # The one constant four things must agree about: images.ts, three Dockerfiles.
@@ -62,9 +67,9 @@ if [ "$DOCKER_OK" = "1" ]; then
     [ "$image" = "bardolier-and" ] && PLATFORM="--platform=linux/amd64"
     # shellcheck disable=SC2086
     OUT="$(docker run --rm $PLATFORM "$image:latest" \
-      sh -c 'printf "%s %s " "$(claude --version 2>/dev/null | head -1)" "$HOME"; command -v git >/dev/null && printf git' 2>/dev/null || true)"
+      sh -c 'printf "%s %s %s " "$(claude --version 2>/dev/null | head -1)" "$HOME" "${DISABLE_AUTOUPDATER:-unset}"; command -v git >/dev/null && printf git' 2>/dev/null || true)"
     case "$OUT" in
-      *"(Claude Code)"*"$HOME_PATH"*git*) ok "$image runs the agent, at \$HOME=$HOME_PATH, with git" ;;
+      *"(Claude Code)"*"$HOME_PATH 1 "*git*) ok "$image runs the agent, at \$HOME=$HOME_PATH, auto-updater off, with git" ;;
       *) bad "$image did not answer as expected: ${OUT:-<nothing>}" ;;
     esac
   done

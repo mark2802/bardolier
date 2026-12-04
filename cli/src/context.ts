@@ -30,6 +30,8 @@ import type { Git } from './git.ts'
 import { createGit } from './git.ts'
 import type { CliLocator } from './install.ts'
 import { createCliLocator } from './install.ts'
+import type { Releases } from './releases.ts'
+import { createReleases } from './releases.ts'
 
 /** Ownership the dev container's files must match — build args at image build. */
 export type HostIdentity = {
@@ -52,6 +54,8 @@ export type Context = {
   /** Whether `bardolier` is already installed where a Finder-launched app would find it (`doctor`'s `cli` finding). */
   readonly cli: CliLocator
   readonly host: HostIdentity
+  /** The publisher's current Claude Code release — `build` and `update` only (phase 41). */
+  readonly releases: Releases
   /** The clock, injected so `new`'s `created` timestamp is assertable. */
   readonly now: () => Date
   /**
@@ -73,6 +77,7 @@ export type ContextOptions = LoadOptions & {
   readonly git?: Git
   readonly cli?: CliLocator
   readonly host?: HostIdentity
+  readonly releases?: Releases
   readonly now?: () => Date
   readonly wait?: (ms: number) => Promise<void>
 }
@@ -86,7 +91,7 @@ function hostIdentity(): HostIdentity {
 }
 
 export function createContext(options: ContextOptions = {}): Context {
-  const { docker, ports, device, confirm, git, cli, host, now, wait, ...loadOptions } = options
+  const { docker, ports, device, confirm, git, cli, host, releases, now, wait, ...loadOptions } = options
   const loaded = loadConfig(loadOptions)
   let resolved: ResolvedCatalogue | null = null
 
@@ -104,6 +109,7 @@ export function createContext(options: ContextOptions = {}): Context {
     git: git ?? createGit(),
     cli: cli ?? createCliLocator(),
     host: host ?? hostIdentity(),
+    releases: releases ?? createReleases(),
     now: now ?? (() => new Date()),
     wait: wait ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
   }

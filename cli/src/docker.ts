@@ -102,6 +102,23 @@ export type BuildRequest = {
   readonly args: Readonly<Record<string, string>>
   /** `--platform`, for an image whose toolchain exists for one architecture only (`images.ts`). */
   readonly platform?: string | null
+  /** `--pull`: fetch a newer copy of the `FROM` image first. Only `update` asks (phase 41). */
+  readonly pull?: boolean
+  /** `--no-cache`: re-run every step, so `apt-get` sees today's repositories. Only `update` asks. */
+  readonly noCache?: boolean
+  /** `--label` pairs on the built image (`MANAGED_LABEL`, the Claude Code version). */
+  readonly labels?: Readonly<Record<string, string>>
+}
+
+/** What `docker image inspect` says about one image. */
+export type ImageInfo = {
+  /** `sha256:…`, the image ID. */
+  readonly id: string
+  /** ISO 8601, when the image was built. */
+  readonly created: string
+  readonly labels: Readonly<Record<string, string>>
+  /** `RepoTags`; empty for an untagged (dangling) image. */
+  readonly tags: readonly string[]
 }
 
 export type Docker = {
@@ -132,6 +149,21 @@ export type Docker = {
   composeDown(target: ComposeTarget): Promise<void>
   /** `docker build` with host UID/GID build args. */
   build(request: BuildRequest): Promise<void>
+  /** `docker pull <ref>` — `update` re-pulling a service image within its catalogue tag. */
+  pull(ref: string): Promise<void>
+  /** `docker image inspect`, or null when there is no such image locally. */
+  inspectImage(ref: string): Promise<ImageInfo | null>
+  /** The image ID a container (running or not) was created from, or null when there is no such container. */
+  containerImageId(name: string): Promise<string | null>
+  /** IDs of untagged images carrying this `key=value` label. */
+  danglingImages(label: string): Promise<readonly string[]>
+  /**
+   * `docker rmi <id>` without `--force`, so Docker itself refuses an image a
+   * container still uses. Returns whether it went: `update`'s clean-up is
+   * best-effort, and an image in use is simply kept for a later run. By ID it
+   * also deletes an image with one tag left, so callers check `tags` first.
+   */
+  removeImageId(id: string): Promise<boolean>
   /**
    * Create a named volume if it is not there yet, with these labels.
    *
@@ -407,9 +439,53 @@ export function createDocker(runner: DockerRunner = execDocker()): Docker {
       for (const key of Object.keys(request.args).sort()) {
         args.push('--build-arg', `${key}=${request.args[key]}`)
       }
+      if (request.pull) args.push('--pull')
+      if (request.noCache) args.push('--no-cache')
+      for (const key of Object.keys(request.labels ?? {}).sort()) args.push('--label', `${key}=${request.labels?.[key]}`)
       args.push(request.context)
       await ok(args, `build ${request.tag}`, MUTATION_TIMEOUT_MS)
       docker.refresh()
+    },
+
+    async pull(ref) {
+      await ok(['pull', ref], `pull ${ref}`, MUTATION_TIMEOUT_MS)
+      docker.refresh()
+    },
+
+    async inspectImage(ref) {
+      const result = await runner(['image', 'inspect', '--format', '{{json .}}', ref])
+      if (result.code !== 0) return null
+      const row = parseJsonLines(result.stdout)[0]
+      if (!row) return null
+      const config = row['Config']
+      const raw = config && typeof config === 'object' ? (config as Record<string, unknown>)['Labels'] : null
+      const labels: Record<string, string> = {}
+      if (raw && typeof raw === 'object') {
+        for (const [key, value] of Object.entries(raw)) if (typeof value === 'string') labels[key] = value
+      }
+      const repoTags = row['RepoTags']
+      const tags = Array.isArray(repoTags) ? repoTags.filter((tag): tag is string => typeof tag === 'string') : []
+      return { id: str(row, 'Id'), created: str(row, 'Created'), labels, tags }
+    },
+
+    async containerImageId(name) {
+      const result = await runner(['container', 'inspect', '--format', '{{.Image}}', name])
+      const id = result.stdout.trim()
+      return result.code === 0 && id.length > 0 ? id : null
+    },
+
+    async danglingImages(label) {
+      const result = await ok(
+        ['images', '--quiet', '--no-trunc', '--filter', 'dangling=true', '--filter', `label=${label}`],
+        'list untagged images',
+      )
+      return [...new Set(result.stdout.split('\n').map((line) => line.trim()).filter((line) => line.length > 0))]
+    },
+
+    async removeImageId(id) {
+      const result = await runner(['rmi', id])
+      docker.refresh()
+      return result.code === 0
     },
 
     async ensureVolume(name, labels) {

@@ -8,7 +8,7 @@
  * fresh project fail `delete` with PROJECT_HAS_DATA (§6).
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const SETTINGS_PATH = ['.claude', 'settings.json'] as const
@@ -44,4 +44,21 @@ export function ensureAttributionDefault(homeDir: string): boolean {
   mkdirSync(dir, { recursive: true })
   writeFileSync(file, JSON.stringify({ ...settings, attribution: { commit: '', pr: '' } }, null, 2) + '\n')
   return true
+}
+
+/**
+ * A Claude Code its own auto-updater installed into the project's `$HOME`
+ * (`~/.local/bin/claude`), or null. It survives every rebuild and can shadow
+ * the image's copy, so `up`, `update` and `status` name it (phase 41). Never
+ * deleted here: it sits in the owner's `$HOME`. `lstat`, so a link whose
+ * version directory has gone still counts.
+ */
+export function staleAgentCopy(homeDir: string): string | null {
+  const path = join(homeDir, '.local', 'bin', 'claude')
+  try {
+    lstatSync(path)
+    return path
+  } catch {
+    return null
+  }
 }

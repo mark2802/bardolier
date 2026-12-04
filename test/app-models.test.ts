@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url'
 import { ERROR_CODES } from '../cli/src/errors.ts'
 import { CATALOGUE_ORIGINS } from '../cli/src/catalogue.ts'
 import { ORPHAN_KINDS } from '../cli/src/model/status.ts'
+import { UPDATED_BASE_STATUSES } from '../cli/src/model/update.ts'
 import { CONFIG_KEYS } from '../cli/src/config.ts'
 
 const repo = (p: string) => fileURLToPath(new URL(`../${p}`, import.meta.url))
@@ -164,6 +165,14 @@ const MIRRORS: readonly (readonly [schema: string, path: string, swift: string])
   ['eject-all', '$defs/holder', 'SsdHolder'],
   ['build', '', 'BuildOutput'],
   ['build', 'properties/images/items', 'BaseImage'],
+  ['update', '', 'UpdateOutput'],
+  ['update', 'properties/bases/items', 'UpdatedBase'],
+  ['update', 'properties/derived/items', 'UpdatedDerived'],
+  ['update', 'properties/services/items', 'UpdatedService'],
+  ['update', 'properties/skipped_roots/items', 'SkippedRoot'],
+  ['update', 'properties/stale_agent_copies/items', 'StaleAgentCopy'],
+  ['update-check', '', 'UpdateCheckOutput'],
+  ['update-check', 'properties/images/items', 'CheckedImage'],
   ['catalogue', '', 'CatalogueOutput'],
   ['catalogue', '$defs/catalogue_service', 'CatalogueService'],
   ['config-get', '', 'ConfigGetOutput'],
@@ -257,6 +266,13 @@ describe('the app knows the tokens the CLI can emit', () => {
     const declared = constants('OrphanKind')
     for (const kind of ORPHAN_KINDS) {
       assert.ok(declared.has(kind), `BardolierModels.swift has no OrphanKind for \`${kind}\``)
+    }
+  })
+
+  test('every update base status has an UpdatedBaseStatus constant', () => {
+    const declared = constants('UpdatedBaseStatus')
+    for (const status of UPDATED_BASE_STATUSES) {
+      assert.ok(declared.has(status), `BardolierModels.swift has no UpdatedBaseStatus for \`${status}\``)
     }
   })
 

@@ -22,13 +22,15 @@ ENV DEBIAN_FRONTEND=noninteractive \
     npm_config_audit=false
 
 # The agent's working kit: git for history, ripgrep for search, curl/ca-certs for
-# the network, tini so `docker exec`-spawned processes get reaped.
+# the network, tini so `docker exec`-spawned processes get reaped, make because
+# most repos ship a Makefile. `env.md` lists this block, read from here.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates \
       curl \
       git \
       jq \
       less \
+      make \
       openssh-client \
       procps \
       ripgrep \
@@ -82,15 +84,16 @@ RUN set -eux; \
 #
 # Checksum-verified against the publisher's manifest for whatever version it
 # installs, exactly as swiftlint and the Android SDK are — but unlike them, NOT
-# pinned by default: `bardolier build` always passes CLAUDE_CODE_VERSION, and its
-# own default is `latest`, resolved against the publisher at build time. This
-# one component is deliberately exempt from "a base image that builds a
-# different toolchain tomorrow is not a base image" — everything else in here
-# keeps that guarantee. `bardolier build --claude-code-version <X.Y.Z>` pins an
-# exact release when reproducibility matters more than freshness (e.g.
-# bisecting a regression to a specific agent build). The literal default below
-# is reached only by a `docker build` that bypasses `bardolier build` entirely.
+# pinned: `bardolier build` passes the current release as an exact X.Y.Z, so the
+# cache misses exactly when one is new, and `bardolier update` rebuilds with it
+# (phase 41). Claude Code and OS packages are the two things in here that float,
+# and only when the owner runs `update`; every toolchain stays a fixed ARG.
+# `--claude-code-version <X.Y.Z>` pins an exact release (e.g. to bisect a
+# regression). The literal default below is reached only by a `docker build`
+# that bypasses bardolier. DISABLE_AUTOUPDATER keeps the agent from installing
+# its own copy into $HOME, where it would survive rebuilds and shadow this one.
 ARG CLAUDE_CODE_VERSION=2.1.247
+ENV DISABLE_AUTOUPDATER=1
 ARG TARGETARCH
 RUN set -eux; \
     base="https://downloads.claude.ai/claude-code-releases"; \

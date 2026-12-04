@@ -53,6 +53,7 @@ nonisolated struct BardolierErrorCode: BardolierToken {
     static let insufficientSpace = BardolierErrorCode(rawValue: "INSUFFICIENT_SPACE")
     static let installNoWritableDir = BardolierErrorCode(rawValue: "INSTALL_NO_WRITABLE_DIR")
     static let installPathOccupied = BardolierErrorCode(rawValue: "INSTALL_PATH_OCCUPIED")
+    static let releaseLookupFailed = BardolierErrorCode(rawValue: "RELEASE_LOOKUP_FAILED")
     static let internalError = BardolierErrorCode(rawValue: "INTERNAL_ERROR")
 
     /// A short line for the UI, or nil when only the CLI's own message will do.
@@ -78,6 +79,7 @@ nonisolated struct BardolierErrorCode: BardolierToken {
         case .ejectNotApplicable: return "This isn’t a removable volume, so there’s nothing to eject."
         case .projectAmbiguous: return "That name exists in more than one root."
         case .rootUnreadable: return "One of the configured roots isn’t readable right now."
+        case .releaseLookupFailed: return "Couldn’t reach the Claude Code release server."
         // INVALID_ARGUMENT, NOT_IMPLEMENTED and INTERNAL_ERROR are bugs in the
         // app's own invocation or in the CLI; the CLI's message is the useful
         // text, so don't paper over it.

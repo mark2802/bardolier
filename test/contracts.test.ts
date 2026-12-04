@@ -616,6 +616,7 @@ describe('command surface (cli-spec.md §6)', () => {
     'status',
     'teardown',
     'up',
+    'update',
     'volumes orphaned',
     'volumes rm',
   ]

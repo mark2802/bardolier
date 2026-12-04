@@ -111,6 +111,15 @@ export function imagesRoot(): string {
   return fileURLToPath(new URL('../images', import.meta.url))
 }
 
+/**
+ * On every image bardolier builds, base and derived — and, by inheritance from
+ * `FROM`, on any image built from a base, the owner's own included. So `update`
+ * removes only untagged images carrying it: leftovers no tag points at.
+ */
+export const MANAGED_LABEL = 'bardolier.managed'
+/** The Claude Code version a base image was built with, for `update --check`. */
+export const CLAUDE_CODE_LABEL = 'bardolier.claude_code'
+
 /** Every base image, in §4.3 order. */
 export function baseImages(root = imagesRoot()): ImageDefinition[] {
   return BASE_IMAGES.map((image) => {
@@ -131,7 +140,7 @@ export function baseImages(root = imagesRoot()): ImageDefinition[] {
  * The pinned tool versions a base image's Dockerfile declares, as `ARG NAME=default`
  * lines — read, not copied, so `env.md` (`scaffold.ts`) cannot disagree with the
  * image. Only `*_VERSION` and the Android SDK pins; user/arch args are noise, and
- * the Claude Code pin is not what a default build installs (`latest`).
+ * the Claude Code pin is not what a default build installs (the current release).
  */
 export function imageToolchain(image: BaseImage, root = imagesRoot()): Record<string, string> {
   const file = join(root, image, 'Dockerfile')
@@ -142,4 +151,24 @@ export function imageToolchain(image: BaseImage, root = imagesRoot()): Record<st
     if (match && match[1] !== 'CLAUDE_CODE_VERSION') found[match[1]!] = match[2]!
   }
   return found
+}
+
+/**
+ * The OS packages of a base image's first `apt-get install` block (the working
+ * kit), sorted — read, like `imageToolchain`, so `env.md` cannot drift from the
+ * image. `ca-certificates` is plumbing, not something an agent would reach for.
+ */
+export function imagePackages(image: BaseImage, root = imagesRoot()): string[] {
+  const file = join(root, image, 'Dockerfile')
+  if (!existsSync(file)) return []
+  const lines = readFileSync(file, 'utf8').split('\n')
+  const start = lines.findIndex((line) => /^RUN apt-get update && apt-get install\b.*\\$/.test(line))
+  if (start < 0) return []
+  const found: string[] = []
+  for (const line of lines.slice(start + 1)) {
+    const match = /^\s+([a-z0-9][a-z0-9.+-]*)\s*\\$/.exec(line)
+    if (!match) break
+    if (match[1] !== 'ca-certificates') found.push(match[1]!)
+  }
+  return found.sort()
 }

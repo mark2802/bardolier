@@ -33,6 +33,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       git \
       jq \
       less \
+      make \
       openssh-client \
       procps \
       ripgrep \
@@ -83,11 +84,12 @@ RUN set -eux; \
 # $HOME here is a per-project named volume (below) and anything the image leaves
 # under $HOME is copied into it once per project.
 #
-# Checksum-verified like swiftlint below, but NOT pinned by default: `bardolier
-# build` defaults CLAUDE_CODE_VERSION to `latest`, resolved at build time.
-# `--claude-code-version <X.Y.Z>` pins an exact release when needed
-# (cli/images/bardolier-web/Dockerfile has the full case for why).
+# Checksum-verified like swiftlint below, but NOT pinned: `bardolier build` and
+# `update` pass the current release as X.Y.Z, and DISABLE_AUTOUPDATER keeps a
+# self-installed copy out of $HOME (cli/images/bardolier-web/Dockerfile has the
+# full case).
 ARG CLAUDE_CODE_VERSION=2.1.247
+ENV DISABLE_AUTOUPDATER=1
 ARG TARGETARCH
 RUN set -eux; \
     base="https://downloads.claude.ai/claude-code-releases"; \

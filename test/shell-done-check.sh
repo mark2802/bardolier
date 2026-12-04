@@ -45,11 +45,11 @@ if [ "$DOCKER_OK" = "1" ]; then
 
   ROOT="$($BARDOLIER shell alpha --root --json)" || bad "shell --root exited non-zero"
   schema_assert shell "$ROOT" && ok "shell --root --json validates against the same shell.schema.json (no bump)" || bad "shell --root output does not match its schema"
-  json_assert "$ROOT" "JSON.stringify(d.exec) === JSON.stringify(['docker','exec','-u','root','-e','HOME=/root','-w','/work/alpha','-it','bardolier-alpha','sh','-c','command -v zsh >/dev/null && exec zsh || exec bash'])" \
+  json_assert "$ROOT" "JSON.stringify(d.exec) === JSON.stringify(['docker','exec','-u','root','-e','HOME=/root','-w','/work/alpha','-it','bardolier-alpha','sh','-c','echo \"bardolier: root shell. /root and anything installed here are lost at the next down; run the agent as the dev user, and add OS packages with: bardolier deps add alpha <package>\" >&2; command -v zsh >/dev/null && exec zsh || exec bash'])" \
     && ok "shell --root's exec has -u root -e HOME=/root ahead of -w/-it" || bad "shell --root's exec argv is wrong"
 
   ROOT_PRINT="$($BARDOLIER shell alpha --root --print)"
-  [ "$ROOT_PRINT" = "docker exec -u root -e HOME=/root -w /work/alpha -it bardolier-alpha sh -c 'command -v zsh >/dev/null && exec zsh || exec bash'" ] \
+  [ "$ROOT_PRINT" = "docker exec -u root -e HOME=/root -w /work/alpha -it bardolier-alpha sh -c 'echo \"bardolier: root shell. /root and anything installed here are lost at the next down; run the agent as the dev user, and add OS packages with: bardolier deps add alpha <package>\" >&2; command -v zsh >/dev/null && exec zsh || exec bash'" ] \
     && ok "shell --root --print prints the same command" || bad "shell --root --print printed '$ROOT_PRINT'"
 
   # Prove -u root actually lands as root, not just named as such.

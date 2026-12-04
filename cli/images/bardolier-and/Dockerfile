@@ -36,6 +36,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       git \
       jq \
       less \
+      make \
       openssh-client \
       procps \
       ripgrep \
@@ -89,11 +90,12 @@ RUN set -eux; \
 # linux/amd64 for aapt2's sake (see the header), so the x64 build is the right
 # one and runs under the same emulation as everything else in here.
 #
-# `bardolier build` defaults CLAUDE_CODE_VERSION to `latest`, resolved at build
-# time and still checksum-verified — unlike every other pin here.
-# `--claude-code-version <X.Y.Z>` pins an exact release when needed
-# (cli/images/bardolier-web/Dockerfile has the full case for why).
+# Unlike every other pin here, not pinned: `bardolier build` and `update` pass
+# the current release as X.Y.Z, still checksum-verified, and DISABLE_AUTOUPDATER
+# keeps a self-installed copy out of $HOME (cli/images/bardolier-web/Dockerfile
+# has the full case).
 ARG CLAUDE_CODE_VERSION=2.1.247
+ENV DISABLE_AUTOUPDATER=1
 ARG TARGETARCH
 RUN set -eux; \
     base="https://downloads.claude.ai/claude-code-releases"; \

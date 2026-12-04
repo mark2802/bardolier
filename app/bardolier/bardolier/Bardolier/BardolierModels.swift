@@ -225,6 +225,12 @@ nonisolated struct BardolierProject: Codable, Hashable, Identifiable, Sendable {
     /// (§4.2). Reported for the same reason `dir` is: no path is composed here.
     /// Additive.
     let workDir: String?
+    /// Running on an image `bardolier update` has since replaced: it switches
+    /// at its next start after a stop. Additive (phase 41).
+    let updatePending: Bool?
+    /// The project's home holds a self-installed Claude Code that can shadow
+    /// the image's. Additive (phase 41).
+    let staleAgentCopy: Bool?
 
     var id: String { name }
 }
@@ -425,6 +431,9 @@ nonisolated struct UpOutput: Codable, Hashable, Sendable {
     let composeRegenerated: Bool
     /// The app's cue to open a shell; false under `--no-shell` (app-spec.md §7).
     let openShell: Bool
+    /// Host path of a self-installed Claude Code in the project's home; absent
+    /// when there is none. Additive (phase 41).
+    let staleAgentCopy: String?
 }
 
 nonisolated struct UpService: Codable, Hashable, Identifiable, Sendable {
@@ -667,8 +676,84 @@ nonisolated struct BaseImage: Codable, Hashable, Identifiable, Sendable {
     let reason: String?
     /// Platform the image is pinned to; absent when it builds for this Mac's own.
     let platform: String?
-    /// The Claude Code version passed to this build — `latest` by default, or the exact `X.Y.Z` `--claude-code-version` asked for. Present whenever `status` is `built`; absent for `unavailable`.
+    /// The Claude Code version installed by this build, always `X.Y.Z`: the current release unless `--claude-code-version` named one. Present whenever `status` is `built`; absent for `unavailable`.
     let claudeCodeVersion: String?
+
+    var id: String { image }
+}
+
+/// `updated | not_built | unavailable` for one base image under `update`.
+nonisolated struct UpdatedBaseStatus: BardolierToken {
+    let rawValue: String
+    static let updated = UpdatedBaseStatus(rawValue: "updated")
+    static let notBuilt = UpdatedBaseStatus(rawValue: "not_built")
+    static let unavailable = UpdatedBaseStatus(rawValue: "unavailable")
+}
+
+/// `bardolier update` (cli-spec.md §6, Images; phase 41).
+nonisolated struct UpdateOutput: Codable, Hashable, Sendable {
+    let claudeCodeVersion: String
+    let bases: [UpdatedBase]
+    let derived: [UpdatedDerived]
+    let services: [UpdatedService]
+    /// Image IDs removed because a rebuild or pull superseded them.
+    let removed: [String]
+    let skippedRoots: [SkippedRoot]
+    let staleAgentCopies: [StaleAgentCopy]
+}
+
+nonisolated struct UpdatedBase: Codable, Hashable, Identifiable, Sendable {
+    let image: String
+    let status: UpdatedBaseStatus
+
+    var id: String { image }
+}
+
+nonisolated struct UpdatedDerived: Codable, Hashable, Identifiable, Sendable {
+    let tag: String
+    let baseImage: String
+    let packages: [String]
+    let projects: [String]
+
+    var id: String { tag }
+}
+
+nonisolated struct UpdatedService: Codable, Hashable, Identifiable, Sendable {
+    let image: String
+    let changed: Bool
+
+    var id: String { image }
+}
+
+nonisolated struct SkippedRoot: Codable, Hashable, Identifiable, Sendable {
+    let name: String
+    let path: String
+
+    var id: String { path }
+}
+
+nonisolated struct StaleAgentCopy: Codable, Hashable, Identifiable, Sendable {
+    let project: String
+    /// Host path, for the owner to delete; bardolier never does.
+    let path: String
+
+    var id: String { path }
+}
+
+/// `bardolier update --check`: read-only.
+nonisolated struct UpdateCheckOutput: Codable, Hashable, Sendable {
+    /// The current release, or nil when the release server was unreachable.
+    let claudeCodeLatest: String?
+    let images: [CheckedImage]
+}
+
+nonisolated struct CheckedImage: Codable, Hashable, Identifiable, Sendable {
+    let image: String
+    let present: Bool
+    /// Nil when absent, or built before phase 41 labelled images.
+    let claudeCodeVersion: String?
+    /// ISO 8601 build time, as the CLI reported it.
+    let built: String?
 
     var id: String { image }
 }

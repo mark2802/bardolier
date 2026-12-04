@@ -46,6 +46,8 @@ struct PreferencesPanel: View {
                     Divider()
                     terminalSection
                     Divider()
+                    updatesSection
+                    Divider()
                     cliSection
                 }
                 .padding(.horizontal, 10)
@@ -63,6 +65,7 @@ struct PreferencesPanel: View {
         .task {
             await store.loadConfig()
             syncFromConfig()
+            await store.loadUpdateCheck()
         }
     }
 
@@ -202,6 +205,41 @@ struct PreferencesPanel: View {
             Toggle("Starting a project opens a shell", isOn: $preferences.startOpensShell)
                 .toggleStyle(.checkbox)
                 .font(.caption)
+        }
+    }
+
+    // MARK: - Updates (§12, phase 41 — `bardolier update [--check]`)
+
+    private var updatesSection: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Updates").font(.caption.weight(.semibold))
+
+            if let check = store.updateCheck {
+                Text("Claude Code current release: \(check.claudeCodeLatest ?? "unknown (release server unreachable)")")
+                    .font(.caption)
+                ForEach(check.images.filter(\.present)) { image in
+                    Text("\(image.image): Claude Code \(image.claudeCodeVersion ?? "unknown"), built \(image.built ?? "unknown")")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+            }
+            HStack(spacing: 6) {
+                Button("Update") {
+                    Task { await store.updateImages() }
+                }
+                .controlSize(.small)
+                .disabled(store.isBusy)
+                Text("Rebuilds images for Claude Code and OS security fixes; takes minutes.")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+            if !store.updatePendingProjects.isEmpty {
+                Text("Restart to apply: \(store.updatePendingProjects.joined(separator: ", "))")
+                    .font(.caption2)
+                    .foregroundStyle(.orange)
+            }
         }
     }
 

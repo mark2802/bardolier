@@ -90,6 +90,8 @@ export type UpOutput = {
   app_url?: string | null
   /** Extra ports published alongside it (§5.1), sorted by name. Additive. */
   extra_ports?: AttachedExtraPort[]
+  /** Host path of a self-installed Claude Code in the project's `$HOME`, present only when there is one (phase 41). Additive. */
+  stale_agent_copy?: string
 }
 
 export type MoveMode = 'rename' | 'copy'

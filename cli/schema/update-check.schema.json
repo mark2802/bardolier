@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bardolier.local/schema/update-check.schema.json",
+  "title": "bardolier update --check output",
+  "description": "Installed vs current Claude Code per base image. Read-only. cli-spec.md §6 (Images); phase 41.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["claude_code_latest", "images"],
+  "properties": {
+    "claude_code_latest": { "type": ["string", "null"], "description": "The publisher's current release, or null when it could not be reached." },
+    "images": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["image", "present", "claude_code_version", "built"],
+        "properties": {
+          "image": { "type": "string", "enum": ["bardolier-web", "bardolier-ios", "bardolier-and"] },
+          "present": { "type": "boolean" },
+          "claude_code_version": { "type": ["string", "null"], "description": "The version it was built with; null when absent or built before phase 41." },
+          "built": { "type": ["string", "null"], "description": "ISO 8601 build time; null when absent." }
+        }
+      }
+    }
+  }
+}

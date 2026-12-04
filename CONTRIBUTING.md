@@ -96,7 +96,7 @@ one place.
 | `images.ts` | `IMAGE_PLATFORM` (`bardolier-and` is amd64), `IMAGE_CACHE` (shared gradle/uv caches), `CONTAINER_HOME` | §4.3, §9 |
 | `transfer.ts` | staged copies: `.<name>.incoming`, renamed only once complete; space checked first | §6 |
 | `handoff.ts` | the stop note; every part best-effort, none may fail the `down` | §12 |
-| `cli/images/<image>/Dockerfile` | the three base images, built with `HOST_UID`/`HOST_GID`; Claude Code is the one unpinned component | §4.3, §6 |
+| `cli/images/<image>/Dockerfile` | the three base images, built with `HOST_UID`/`HOST_GID`; Claude Code and OS packages float, only via `update` (`commands/update.ts`) | §4.3, §6 |
 
 ## Definition of done
 
