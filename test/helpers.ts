@@ -160,7 +160,8 @@ export type StubDockerOptions = {
   /**
    * Local images for `inspectImage`, keyed by reference (`bardolier-web:latest`).
    * A `build` or `pull` of a listed reference gives it a fresh ID (`<ref>#<n>`),
-   * modelling a rebuild that produced a new image; the old ID turns dangling.
+   * modelling a rebuild that produced a new image; the old ID turns dangling
+   * unless another listed reference shares it (a second tag).
    */
   readonly imageInfo?: Readonly<Record<string, { readonly id?: string; readonly created?: string; readonly labels?: Record<string, string> }>>
   /** Container name → the image ID it was created from. */
@@ -211,12 +212,22 @@ export function stubDocker(options: StubDockerOptions = {}): StubDocker {
   // id → labels; the options' IDs count as carrying the managed label.
   const dangling = new Map<string, Record<string, string>>((options.dangling ?? []).map((id) => [id, { 'bardolier.managed': '1' }]))
   let generation = 0
-  /** A build or pull replaces the reference's image; the old one is left untagged. */
+  const tagsOf = (id: string) => [...imageInfo].filter(([, info]) => info.id === id).map(([ref]) => ref).sort()
+  /** A build or pull replaces the reference's image; the old one is untagged unless another reference holds it. */
   const replace = (ref: string, labels: Record<string, string> = {}) => {
     const old = imageInfo.get(ref)
-    if (old) dangling.set(old.id, old.labels)
     generation += 1
     imageInfo.set(ref, { id: `${ref}#${generation}`, created: '2026-11-26T00:00:00Z', labels: { ...(old?.labels ?? {}), ...labels } })
+    if (old && tagsOf(old.id).length === 0) dangling.set(old.id, old.labels)
+  }
+  /** By reference or by ID, as `docker image inspect` takes either. */
+  const inspect = (refOrId: string) => {
+    const byRef = imageInfo.get(refOrId)
+    if (byRef) return { ...byRef, tags: tagsOf(byRef.id) }
+    const tagged = [...imageInfo.values()].find((info) => info.id === refOrId)
+    if (tagged) return { ...tagged, tags: tagsOf(refOrId) }
+    const labels = dangling.get(refOrId)
+    return labels ? { id: refOrId, created: '2026-10-19T00:00:00Z', labels, tags: [] } : null
   }
   const execScript =
     options.exec ?? (() => ({ code: 1, stdout: '', stderr: 'stubDocker: no exec script configured' }))
@@ -274,7 +285,7 @@ export function stubDocker(options: StubDockerOptions = {}): StubDocker {
       calls.push({ kind: 'pull', ref })
       replace(ref)
     },
-    inspectImage: async (ref) => imageInfo.get(ref) ?? null,
+    inspectImage: async (ref) => inspect(ref),
     containerImageId: async (name) => options.containerImages?.[name] ?? null,
     danglingImages: async (label) => {
       const [key = '', value = ''] = label.split('=')

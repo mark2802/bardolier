@@ -144,6 +144,10 @@ export async function runUpdate(ctx: Context): Promise<UpdateOutput> {
   //    Newest first: an old derived image is a child of the old base, and
   //    Docker will not remove a parent while a child exists.
   for (const id of new Set([...superseded.reverse(), ...(await ctx.docker.danglingImages(`${MANAGED_LABEL}=1`))])) {
+    // Untagged only: an old ID can keep a tag the owner gave it (a backup, a
+    // `postgres:17.5` pulled by hand), and `rmi <id>` would delete that too.
+    const info = await ctx.docker.inspectImage(id)
+    if (info === null || info.tags.length > 0) continue
     if (await ctx.docker.removeImageId(id)) removed.push(id)
   }
 

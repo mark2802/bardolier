@@ -111,16 +111,16 @@ export function imagesRoot(): string {
   return fileURLToPath(new URL('../images', import.meta.url))
 }
 
-/** Every base image, in §4.3 order. */
 /**
- * On every image bardolier builds, base and derived (a derived image inherits
- * it from its `FROM`). `update` removes untagged images carrying it and no
- * others — never an image the owner built or pulled by hand.
+ * On every image bardolier builds, base and derived — and, by inheritance from
+ * `FROM`, on any image built from a base, the owner's own included. So `update`
+ * removes only untagged images carrying it: leftovers no tag points at.
  */
 export const MANAGED_LABEL = 'bardolier.managed'
 /** The Claude Code version a base image was built with, for `update --check`. */
 export const CLAUDE_CODE_LABEL = 'bardolier.claude_code'
 
+/** Every base image, in §4.3 order. */
 export function baseImages(root = imagesRoot()): ImageDefinition[] {
   return BASE_IMAGES.map((image) => {
     const context = join(root, image)

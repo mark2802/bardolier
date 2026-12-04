@@ -110,6 +110,18 @@ describe('update (cli-spec.md §6, Images; phase 41)', () => {
     assert.deepEqual(result.removed, removed)
   })
 
+  test('never removes a superseded image that still has a tag of its own', async () => {
+    const box = sandbox()
+    box.writeProject('alpha', manifest('alpha', { services: { postgres: { host_port: 5433 } } }))
+    const docker = stubDocker({
+      imageInfo: { ...BUILT, 'bardolier-web:pre-update': BUILT['bardolier-web:latest'], 'postgres:17': { id: 'pg-old' }, 'postgres:17.5': { id: 'pg-old' } },
+    })
+    const result = await runUpdate(makeContext(box, docker))
+
+    assert.deepEqual(result.removed, [])
+    assert.ok(!docker.calls.some((call) => call.kind === 'removeImageId'), 'a hand-made tag keeps its image')
+  })
+
   test('an unreadable root is skipped and named, not guessed at from its index', async () => {
     const box = sandbox()
     box.writeConfig({ roots: [{ name: 'a', path: box.root }, { name: 'gone', path: join(box.home, 'unplugged') }] })

@@ -117,6 +117,8 @@ export type ImageInfo = {
   /** ISO 8601, when the image was built. */
   readonly created: string
   readonly labels: Readonly<Record<string, string>>
+  /** `RepoTags`; empty for an untagged (dangling) image. */
+  readonly tags: readonly string[]
 }
 
 export type Docker = {
@@ -158,7 +160,8 @@ export type Docker = {
   /**
    * `docker rmi <id>` without `--force`, so Docker itself refuses an image a
    * container still uses. Returns whether it went: `update`'s clean-up is
-   * best-effort, and an image in use is simply kept for a later run.
+   * best-effort, and an image in use is simply kept for a later run. By ID it
+   * also deletes an image with one tag left, so callers check `tags` first.
    */
   removeImageId(id: string): Promise<boolean>
   /**
@@ -460,7 +463,9 @@ export function createDocker(runner: DockerRunner = execDocker()): Docker {
       if (raw && typeof raw === 'object') {
         for (const [key, value] of Object.entries(raw)) if (typeof value === 'string') labels[key] = value
       }
-      return { id: str(row, 'Id'), created: str(row, 'Created'), labels }
+      const repoTags = row['RepoTags']
+      const tags = Array.isArray(repoTags) ? repoTags.filter((tag): tag is string => typeof tag === 'string') : []
+      return { id: str(row, 'Id'), created: str(row, 'Created'), labels, tags }
     },
 
     async containerImageId(name) {

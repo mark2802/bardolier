@@ -560,12 +560,14 @@ All commands accept `--json`. `<name>` is a project; `<svc>` a catalogue key.
   projects rebuild at their next `up`); `docker pull` each attached service's
   catalogue image by its exact tag (patches, never a new major); remove the
   images these superseded and untagged `bardolier.managed` images, each only if
-  no container uses it. A running container is untouched and switches at its
-  next `up` after a `down` (§7 `update_pending`). A failed step stops the
+  it has no tag left and no container uses it. A running container is
+  untouched and switches at its next `up` after a `down` (§7
+  `update_pending`). A failed step stops the
   command with nothing rolled back; every step is safe to re-run. Output also
   lists `stale_agent_copies`: a Claude Code self-installed in a project's
   `home/.local/bin/claude`, which can shadow the image's — named, never
-  deleted. Errors `DOCKER_UNAVAILABLE`, `RELEASE_LOOKUP_FAILED`, `CONFIG_INVALID`.
+  deleted. Errors `DOCKER_UNAVAILABLE`, `INVALID_ARGUMENT`, `RELEASE_LOOKUP_FAILED`,
+  `CONFIG_INVALID`.
 - `bardolier update --check` — read-only: per base image, whether it is
   present, the Claude Code it was built with and when, against the current
   release (`null` when the release server is unreachable — not an error).

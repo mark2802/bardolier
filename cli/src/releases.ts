@@ -30,7 +30,7 @@ export function createReleases(): Releases {
       } catch (cause) {
         throw new BardolierError(
           'RELEASE_LOOKUP_FAILED',
-          `Could not fetch the current Claude Code release from ${CLAUDE_CODE_RELEASES}: ${(cause as Error).message}. Pass --claude-code-version X.Y.Z to build without the lookup.`,
+          `Could not fetch the current Claude Code release from ${CLAUDE_CODE_RELEASES}: ${(cause as Error).message}. Retry when it is reachable; \`bardolier build --claude-code-version X.Y.Z\` needs no lookup.`,
         )
       }
       if (!/^\d+\.\d+\.\d+$/.test(text)) {

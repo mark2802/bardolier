@@ -832,7 +832,7 @@ export const COMMANDS: readonly CommandNode[] = [
     summary:
       'Refresh Claude Code and OS packages: rebuild built base images and every derived image on a readable root, re-pull service images by tag, remove what they replace.',
     flags: [{ name: '--check', description: 'Read-only: installed vs current Claude Code per base image, and when each was built.' }],
-    errors: ['DOCKER_UNAVAILABLE', 'RELEASE_LOOKUP_FAILED', 'CONFIG_INVALID'],
+    errors: ['DOCKER_UNAVAILABLE', 'INVALID_ARGUMENT', 'RELEASE_LOOKUP_FAILED', 'CONFIG_INVALID'],
     run: async (inv) => {
       noArgs(inv, 'update')
       return boolFlag(inv, '--check')
