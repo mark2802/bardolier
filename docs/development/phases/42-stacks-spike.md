@@ -49,3 +49,37 @@ question 5's snapshot shows they are gone.
 
 **Done-check:** every question has a verdict backed by recorded output, and the post-spike Docker
 snapshot matches the pre-spike one.
+
+## Findings (2026-12-08, Docker Desktop 28.4.0, Compose v2.39.4, project on ExtremeSSD)
+
+Everything passed with an override file (`-f compose.yml -f derived.yml`); the
+`config --no-interpolate` fallback is not needed (it would also have been safe:
+it does not inline `env_file` values, while plain `config` does).
+
+1. **Pass.** Re-mapping a named volume's target to an absolute bind put the data on the SSD;
+   the unused top-level `cachedata:` created no volume; Redis and Postgres data survived
+   `down`/`up`. The local-driver fallback was not needed.
+2. **Pass, with a sequencing rule.** Unbound image `VOLUME` paths create one *new* anonymous volume
+   per `up` and orphan the old one, and anonymous volumes carry no Compose label, so they cannot be
+   attributed afterwards; prevention is the only cure. A **built** image inherits its base's `VOLUME`
+   (`FROM redis` → `/data`), so the order is pull/build → `image inspect` → derive → `up`. With every
+   path bound, up/down/up created zero volumes.
+3. **Pass.** `ports: !override` replaced the list and `container_name: !reset null` removed the
+   name. `!override` replaces the whole entry, so the derived port must copy the owner's `host_ip`.
+4. **Pass.** `build:` context, `env_file:` and relative binds resolve against `--project-directory`
+   (the work dir), and **so do relative paths in the derived file**: it must use absolute paths.
+   Docker creates a missing bind source (`create_host_path: true`), so `stack up` needs `up`'s
+   root-mounted check, or an unmounted root could gain directories on the internal disk.
+5. **Pass.** Containers, the network and the built image carry `com.docker.compose.project`.
+   `down` kept the bound data; `down --rmi local` removed the built image and left pulled ones.
+   Afterwards containers, images, networks and volumes matched the before-snapshot.
+6. **Pass.** Declaring the stack's network as `external` on the dev side gave name resolution;
+   removing the declaration and re-`up`ing took it away.
+
+**Changes to the plan:**
+- **A separate network is not isolation.** From an unconnected container, `host.docker.internal`
+  reached the stack's published ports, *including one bound to `127.0.0.1`*. A stack that must be
+  unreachable (evhub's real data) must publish no ports, or rely on credentials the dev container
+  lacks. `stack add` and `status` should say which ports the dev container can reach.
+- Anything a stack resolves against the work dir (`env_file`, relative binds) is readable by the
+  agent. `stack add` lists those, and a host-only secrets file must sit outside `work/`.
