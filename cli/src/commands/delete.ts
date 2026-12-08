@@ -20,11 +20,12 @@
  */
 
 import { rmSync } from 'node:fs'
+import { join } from 'node:path'
 import type { Context } from '../context.ts'
 import { BardolierError } from '../errors.ts'
 import { attachedKeys } from '../compose.ts'
 import { extraPortNames } from '../extraports.ts'
-import { dataDir, holdsData, homeDir, irreplaceableBytes } from '../layout.ts'
+import { dataDir, holdsData, homeDir, irreplaceableBytes, STACKS_DIR } from '../layout.ts'
 import { formatBytes } from '../volumes.ts'
 import type { DeleteOutput } from '../model/lifecycle.ts'
 import type { ProjectManifest } from '../model/project.ts'
@@ -32,6 +33,7 @@ import { findRoot } from '../projects.ts'
 import { removeFromRootIndex } from '../rootindex.ts'
 import { requireProject } from '../workspace.ts'
 import { runDown } from './down.ts'
+import { refuseStacks } from './stack.ts'
 
 export type DeleteRequest = {
   readonly name: string | undefined
@@ -52,6 +54,7 @@ function assignedPorts(manifest: ProjectManifest): number[] {
 export async function runDelete(ctx: Context, request: DeleteRequest): Promise<DeleteOutput> {
   const project = requireProject(ctx, request.name)
   const { manifest, dir } = project
+  refuseStacks([manifest], `delete \`${manifest.name}\``)
 
   // Before the prompt, and before anything is stopped: a refusal must leave the
   // project exactly as it found it.
@@ -59,7 +62,7 @@ export async function runDelete(ctx: Context, request: DeleteRequest): Promise<D
     const bytes = irreplaceableBytes(dir)
     throw new BardolierError(
       'PROJECT_HAS_DATA',
-      `\`${manifest.name}\` holds ${formatBytes(bytes)} under ${dataDir(dir)} and ${homeDir(dir)}, and deleting the project removes them with it. Pass --purge to destroy them, or move what you want to keep out first.`,
+      `\`${manifest.name}\` holds ${formatBytes(bytes)} under ${dataDir(dir)}, ${homeDir(dir)} or ${join(dir, STACKS_DIR)}, and deleting the project removes them with it. Pass --purge to destroy them, or move what you want to keep out first.`,
       { project: manifest.name, dir, bytes },
     )
   }

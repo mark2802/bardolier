@@ -30,3 +30,21 @@ export function serviceContainerName(project: string, service: string): string {
 export function isBardolierContainer(name: string): boolean {
   return name.startsWith(`${PREFIX}-`)
 }
+
+/**
+ * A hosted stack's Compose project: `bardolier_<project>-<stack>`. The `_`
+ * keeps it apart from every project's `bardolier-<project>` (and from
+ * `isBardolierContainer`); a stack name has no separator, so two stacks cannot collide.
+ */
+export function stackComposeProject(project: string, stack: string): string {
+  return `${PREFIX}_${project}-${stack}`
+}
+
+/** `{ project, stack }` back from a Compose project label, or null for anything else. */
+export function parseStackComposeProject(label: string): { project: string; stack: string } | null {
+  if (!label.startsWith(`${PREFIX}_`)) return null
+  const rest = label.slice(PREFIX.length + 1)
+  const dash = rest.lastIndexOf('-')
+  if (dash <= 0 || dash === rest.length - 1) return null
+  return { project: rest.slice(0, dash), stack: rest.slice(dash + 1) }
+}

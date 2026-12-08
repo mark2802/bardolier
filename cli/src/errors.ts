@@ -60,6 +60,18 @@ const EXTENDED_ERROR_CODES = [
   'INSTALL_PATH_OCCUPIED',
   /** The publisher's current Claude Code release could not be fetched (`releases.ts`). */
   'RELEASE_LOOKUP_FAILED',
+  /** `stack add` named a stack the project already has. */
+  'STACK_EXISTS',
+  /** A stack command named one the project does not have. */
+  'STACK_NOT_FOUND',
+  /** A stack's compose file uses a shape bardolier refuses; `details.problems` lists every one. */
+  'STACK_INVALID',
+  /** The command needs the stack (or every stack) stopped; `details.stacks` names those running. */
+  'STACK_RUNNING',
+  /** `stack up` started the stack but a service did not come up; the stack is left as Compose left it. */
+  'STACK_PARTIAL',
+  /** The command does not yet handle a project that hosts stacks (phase 44). */
+  'PROJECT_HAS_STACKS',
   /** Anything that escaped as an unexpected exception. */
   'INTERNAL_ERROR',
 ] as const

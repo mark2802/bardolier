@@ -43,6 +43,12 @@
             "INSTALL_NO_WRITABLE_DIR",
             "INSTALL_PATH_OCCUPIED",
             "RELEASE_LOOKUP_FAILED",
+            "STACK_EXISTS",
+            "STACK_NOT_FOUND",
+            "STACK_INVALID",
+            "STACK_RUNNING",
+            "STACK_PARTIAL",
+            "PROJECT_HAS_STACKS",
             "INTERNAL_ERROR"
           ]
         },

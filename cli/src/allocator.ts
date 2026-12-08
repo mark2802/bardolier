@@ -35,6 +35,7 @@ import { BardolierError } from './errors.ts'
 import { discoverProjects, unreadableRoots } from './projects.ts'
 import { readRootIndex } from './rootindex.ts'
 import { DEV_SERVER_KEY } from './portkeys.ts'
+import { manifestStackPorts, stackPortHolder } from './stackports.ts'
 import type { CatalogueService } from './model/catalogue.ts'
 
 /**
@@ -87,6 +88,9 @@ export function assignedPorts(ctx: Context): Map<number, PortHolder> {
     for (const [name, attachment] of Object.entries(project.manifest.extra_ports ?? {})) {
       if (typeof attachment?.host_port !== 'number') continue
       if (!holders.has(attachment.host_port)) holders.set(attachment.host_port, { project: project.name, service: name })
+    }
+    for (const { stack, port } of manifestStackPorts(project.manifest)) {
+      if (!holders.has(port.host_port)) holders.set(port.host_port, { project: project.name, service: stackPortHolder(stack, port) })
     }
   }
 
@@ -169,6 +173,29 @@ export async function allocateExtraPort(
   const taken = new Set(assignedPorts(ctx).keys())
   for (const port of reserved) taken.add(port)
   return allocateOne(ctx, project, name, containerPort, taken)
+}
+
+/**
+ * A stack's published ports (§5, `stack add`/`update`): each searched upward from
+ * the number the owner's file publishes, in request order, every assignment
+ * folded into the taken set. `released` are this stack's own ports that the same
+ * call drops, so a port can move from one key to another within one `update`.
+ */
+export async function allocateStackPorts(
+  ctx: Context,
+  project: string,
+  requests: readonly { readonly key: string; readonly base: number }[],
+  released: Iterable<number> = [],
+): Promise<Map<string, number>> {
+  const taken = new Set(assignedPorts(ctx).keys())
+  for (const port of released) taken.delete(port)
+  const assigned = new Map<string, number>()
+  for (const request of requests) {
+    const port = await allocateOne(ctx, project, request.key, request.base, taken)
+    taken.add(port)
+    assigned.set(request.key, port)
+  }
+  return assigned
 }
 
 async function allocateOne(

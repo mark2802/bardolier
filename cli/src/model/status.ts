@@ -8,6 +8,7 @@
 
 import type { Archetype } from './archetype.ts'
 import type { AttachedExtraPort } from './extraport.ts'
+import type { StatusStack } from './stack.ts'
 
 /** A project is `partial` when some but not all of its containers are up. */
 export const PROJECT_STATES = ['running', 'stopped', 'partial'] as const
@@ -71,6 +72,8 @@ export type StatusProject = {
   update_pending?: boolean
   /** True when the project's `$HOME` holds a self-installed Claude Code (`~/.local/bin/claude`). Additive. */
   stale_agent_copy?: boolean
+  /** Hosted compose stacks, sorted by name; empty for a project with none. Additive (phase 43). */
+  stacks?: StatusStack[]
 }
 
 /** One configured root's readable state. */

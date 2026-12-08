@@ -54,6 +54,12 @@ nonisolated struct BardolierErrorCode: BardolierToken {
     static let installNoWritableDir = BardolierErrorCode(rawValue: "INSTALL_NO_WRITABLE_DIR")
     static let installPathOccupied = BardolierErrorCode(rawValue: "INSTALL_PATH_OCCUPIED")
     static let releaseLookupFailed = BardolierErrorCode(rawValue: "RELEASE_LOOKUP_FAILED")
+    static let stackExists = BardolierErrorCode(rawValue: "STACK_EXISTS")
+    static let stackNotFound = BardolierErrorCode(rawValue: "STACK_NOT_FOUND")
+    static let stackInvalid = BardolierErrorCode(rawValue: "STACK_INVALID")
+    static let stackRunning = BardolierErrorCode(rawValue: "STACK_RUNNING")
+    static let stackPartial = BardolierErrorCode(rawValue: "STACK_PARTIAL")
+    static let projectHasStacks = BardolierErrorCode(rawValue: "PROJECT_HAS_STACKS")
     static let internalError = BardolierErrorCode(rawValue: "INTERNAL_ERROR")
 
     /// A short line for the UI, or nil when only the CLI's own message will do.
@@ -80,6 +86,8 @@ nonisolated struct BardolierErrorCode: BardolierToken {
         case .projectAmbiguous: return "That name exists in more than one root."
         case .rootUnreadable: return "One of the configured roots isn’t readable right now."
         case .releaseLookupFailed: return "Couldn’t reach the Claude Code release server."
+        case .stackRunning: return "Stop the project’s stacks first."
+        case .projectHasStacks: return "Remove the project’s stacks first."
         // INVALID_ARGUMENT, NOT_IMPLEMENTED and INTERNAL_ERROR are bugs in the
         // app's own invocation or in the CLI; the CLI's message is the useful
         // text, so don't paper over it.

@@ -38,9 +38,10 @@ import type { Context } from './context.ts'
 import { BardolierError } from './errors.ts'
 import { attachedKeys, cacheFor, LABEL_PROJECT, LABEL_ROLE, ROLE_CACHE } from './compose.ts'
 import { IMAGE_CACHE } from './images.ts'
-import { dataDir, directorySize, serviceDataDir, subdirectories } from './layout.ts'
+import { dataDir, directorySize, serviceDataDir, STACKS_DIR, subdirectories } from './layout.ts'
 import { discoverProjects, unreadableRoots, type DiscoveredProject } from './projects.ts'
 import { readRootIndex } from './rootindex.ts'
+import { stackDir, stacksDir } from './stacks.ts'
 import type { DockerVolume } from './docker.ts'
 import type { OrphanedVolume } from './model/status.ts'
 
@@ -193,6 +194,18 @@ function dataOrphans(project: DiscoveredProject): OrphanedVolume[] {
  * there is a volume orphan to size — the common case (nothing to reclaim)
  * stays a single cheap `volume ls`.
  */
+/** A removed stack's folder, kept for its `volumes/` (§6 Stacks): `<project>/stacks/<name>`. */
+function stackOrphans(project: DiscoveredProject): OrphanedVolume[] {
+  const hosted = new Set(Object.keys(project.manifest.stacks ?? {}))
+  return subdirectories(stacksDir(project.dir))
+    .filter((name) => !name.startsWith('.') && !hosted.has(name))
+    .map((name) => {
+      const path = stackDir(project.dir, name)
+      const bytes = directorySize(path)
+      return { name: `${project.name}/${STACKS_DIR}/${name}`, kind: 'directory', path, size_bytes: bytes, size_human: formatBytes(bytes), last_project: project.name }
+    })
+}
+
 export async function scanVolumes(ctx: Context): Promise<VolumeScan> {
   const { names, projects, unverifiedRoots } = claimsFromManifests(ctx)
 
@@ -237,6 +250,8 @@ export async function scanVolumes(ctx: Context): Promise<VolumeScan> {
       claimedBy.set(dataOrphanName(project.name, key), project.name)
     }
     orphans.push(...dataOrphans(project))
+    for (const name of Object.keys(project.manifest.stacks ?? {})) claimedBy.set(`${project.name}/${STACKS_DIR}/${name}`, project.name)
+    orphans.push(...stackOrphans(project))
   }
 
   orphans.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))

@@ -90,6 +90,7 @@ one place.
 | `rootindex.ts` | the offline-root cache: write-through at every manifest write, reconciled wherever a scan already happens; never a second registry | §5, §8 |
 | `extraports.ts`, `deps.ts` | declared ports; declared apt packages and the content-addressed derived image | §5.1, §9 |
 | `services.ts` | manifest ⋈ catalogue, so `status` and `service list` cannot disagree | §4.1 |
+| `stacks.ts` | hosted compose: what `add` refuses, `derived.yml`, stack state; `commands/stack.ts` does the I/O, `stackports.ts` the ports | §6, §9 |
 | `volumes.ts` | orphans, derived and never recorded; knows the shared cache by `bardolier.role: cache` | §6 |
 | `device.ts` (`SsdDevice`) | `isActionableHolder`, `parseDissenter`; `commands/ssd.ts` drives down-all → holders → eject | §6 |
 | `install.ts` | finding and linking `bardolier` onto the host's PATH — the CLI-side half of `BardolierExecutable.swift`'s search | §6 |

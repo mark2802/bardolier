@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bardolier.local/schema/stack-remove.schema.json",
+  "title": "bardolier stack remove output",
+  "description": "What `bardolier stack remove` released and left behind. cli-spec.md §6 (Stacks).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "project",
+    "stack",
+    "released_ports",
+    "removed_images",
+    "kept"
+  ],
+  "properties": {
+    "project": {
+      "type": "string",
+      "minLength": 1
+    },
+    "stack": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+$"
+    },
+    "released_ports": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 65535
+      }
+    },
+    "removed_images": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "kept": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The stack folder kept for its volumes/ — an orphan `volumes orphaned` reports — or null."
+    }
+  },
+  "$defs": {
+    "stack_port": {
+      "type": "object",
+      "description": "One published stack port: allocated once from the owner's number, stable for life (cli-spec.md §5).",
+      "additionalProperties": false,
+      "required": [
+        "service",
+        "container_port",
+        "protocol",
+        "host_port"
+      ],
+      "properties": {
+        "service": {
+          "type": "string",
+          "minLength": 1
+        },
+        "container_port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "protocol": {
+          "type": "string",
+          "enum": [
+            "tcp",
+            "udp"
+          ]
+        },
+        "host_port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        }
+      }
+    }
+  }
+}

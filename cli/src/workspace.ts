@@ -24,6 +24,7 @@ import { COMPOSE_FILENAME, renderCompose } from './compose.ts'
 import { devContainerName, serviceContainerName } from './naming.ts'
 import { findProject, MANIFEST_FILENAME, discoverProjects, type DiscoveredProject } from './projects.ts'
 import { upsertRootIndex } from './rootindex.ts'
+import { sortStackPorts } from './stackports.ts'
 import type { ProjectManifest } from './model/project.ts'
 import type { ServiceCatalogue } from './model/catalogue.ts'
 import type { ProjectState } from './model/status.ts'
@@ -67,6 +68,20 @@ export function orderManifest(manifest: ProjectManifest): Record<string, unknown
       sorted[name] = { container_port: extraPorts[name]?.container_port, host_port: extraPorts[name]?.host_port }
     }
     ordered.extra_ports = sorted
+  }
+  const stacks = manifest.stacks ?? {}
+  const stackNames = Object.keys(stacks).sort()
+  if (stackNames.length > 0) {
+    const sorted: Record<string, unknown> = {}
+    for (const name of stackNames) {
+      const stack = stacks[name]
+      if (!stack) continue
+      sorted[name] = {
+        ...(stack.project_dir === undefined ? {} : { project_dir: stack.project_dir }),
+        ports: sortStackPorts(stack.ports).map((p) => ({ service: p.service, container_port: p.container_port, protocol: p.protocol, host_port: p.host_port })),
+      }
+    }
+    ordered.stacks = sorted
   }
   ordered.created = manifest.created
   return ordered

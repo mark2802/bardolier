@@ -56,8 +56,22 @@ import { collectPortList, renderPortAdd, renderPortList, renderPortRemove, runPo
 import { collectDepsList, renderDepsAdd, renderDepsList, renderDepsRemove, runDepsAdd, runDepsRemove } from './deps.ts'
 import { collectRootList, renderRootAdd, renderRootList, renderRootRemove, runRootAdd, runRootRemove } from './root.ts'
 import { renderInstall, runInstall } from './install.ts'
+import {
+  collectStackList,
+  renderStackAdd,
+  renderStackDown,
+  renderStackList,
+  renderStackRemove,
+  renderStackUp,
+  renderStackUpdate,
+  runStackAdd,
+  runStackDown,
+  runStackRemove,
+  runStackUp,
+  runStackUpdate,
+} from './stack.ts'
 
-export const COMMAND_GROUPS = ['Projects', 'Services', 'Ports', 'Deps', 'Shell', 'Volumes / disk', 'Lifecycle / SSD', 'Roots', 'Images'] as const
+export const COMMAND_GROUPS = ['Projects', 'Services', 'Ports', 'Stacks', 'Deps', 'Shell', 'Volumes / disk', 'Lifecycle / SSD', 'Roots', 'Images'] as const
 export type CommandGroup = (typeof COMMAND_GROUPS)[number]
 
 export type FlagSpec = {
@@ -212,6 +226,7 @@ export const COMMANDS: readonly CommandNode[] = [
       },
     ],
     errors: [
+      'PROJECT_HAS_STACKS',
       'SSD_NOT_MOUNTED',
       'PROJECT_NOT_FOUND',
       'PROJECT_AMBIGUOUS',
@@ -274,6 +289,7 @@ export const COMMANDS: readonly CommandNode[] = [
     summary: 'Move a project to another configured root — its ports and everything inside stay unchanged.',
     flags: [{ name: '--root', arg: '<name>', description: 'The configured root to move the project onto. Required.' }],
     errors: [
+      'PROJECT_HAS_STACKS',
       'SSD_NOT_MOUNTED',
       'PROJECT_NOT_FOUND',
       'PROJECT_AMBIGUOUS',
@@ -359,6 +375,7 @@ export const COMMANDS: readonly CommandNode[] = [
       { name: '--purge', description: "Destroy the project's data (data/ and home/) with it. Required when it holds any." },
     ],
     errors: [
+      'PROJECT_HAS_STACKS',
       'SSD_NOT_MOUNTED',
       'PROJECT_NOT_FOUND',
       'PROJECT_AMBIGUOUS',
@@ -497,6 +514,118 @@ export const COMMANDS: readonly CommandNode[] = [
     ],
   },
 
+  // ── Stacks ─────────────────────────────────────────────────────────────────
+  {
+    path: ['stack'],
+    group: 'Stacks',
+    usage: 'stack <add | update | up | down | remove | list>',
+    summary: "The owner's own compose files, hosted under the project: allocated ports, data under the root.",
+    flags: [],
+    errors: [],
+    run: group('stack'),
+    children: [
+      {
+        path: ['stack', 'add'],
+        group: 'Stacks',
+        usage: 'stack add <project> <name> --file <f> [--project-dir <folder>] [--env-file <f>]',
+        summary: 'Validate a compose file, allocate its ports, store it under stacks/<name>/.',
+        flags: [
+          { name: '--file', arg: '<f>', description: 'The compose file, copied verbatim. Required.' },
+          { name: '--project-dir', arg: '<folder>', description: 'Folder under work/ its relative paths resolve against; default the stack folder.' },
+          { name: '--env-file', arg: '<f>', description: 'Copied to stack.env, the only interpolation source.' },
+        ],
+        errors: ['PROJECT_NOT_FOUND', 'PROJECT_AMBIGUOUS', 'STACK_EXISTS', 'STACK_INVALID', 'PORT_UNAVAILABLE', 'DOCKER_UNAVAILABLE', 'INVALID_ARGUMENT'],
+        run: async (inv) => {
+          const [project, name] = exactArgs(inv, byPath('stack add'), 2)
+          return output(
+            await runStackAdd(createContext(), {
+              project,
+              name,
+              file: stringFlag(inv, '--file'),
+              projectDir: stringFlag(inv, '--project-dir'),
+              envFile: stringFlag(inv, '--env-file'),
+            }),
+            renderStackAdd,
+          )
+        },
+      },
+      {
+        path: ['stack', 'update'],
+        group: 'Stacks',
+        usage: 'stack update <project> <name> --file <f> [--env-file <f>] [--force]',
+        summary: 'Replace a stopped stack\'s file after showing the diff; keeps every port still published.',
+        flags: [
+          { name: '--file', arg: '<f>', description: 'The new compose file. Required.' },
+          { name: '--env-file', arg: '<f>', description: 'Replace stack.env too.' },
+          { name: '--force', description: 'Skip the confirmation prompt.' },
+        ],
+        errors: ['PROJECT_NOT_FOUND', 'PROJECT_AMBIGUOUS', 'STACK_NOT_FOUND', 'STACK_RUNNING', 'STACK_INVALID', 'PORT_UNAVAILABLE', 'DOCKER_UNAVAILABLE', 'INVALID_ARGUMENT'],
+        run: async (inv) => {
+          const [project, name] = exactArgs(inv, byPath('stack update'), 2)
+          return output(
+            await runStackUpdate(createContext(), {
+              project,
+              name,
+              file: stringFlag(inv, '--file'),
+              envFile: stringFlag(inv, '--env-file'),
+              force: boolFlag(inv, '--force'),
+              json: inv.json,
+            }),
+            renderStackUpdate,
+          )
+        },
+      },
+      {
+        path: ['stack', 'up'],
+        group: 'Stacks',
+        usage: 'stack up <project> <name>',
+        summary: 'Pull/build, check ports, render derived.yml, start. Idempotent.',
+        flags: [],
+        errors: ['SSD_NOT_MOUNTED', 'PROJECT_NOT_FOUND', 'PROJECT_AMBIGUOUS', 'STACK_NOT_FOUND', 'STACK_INVALID', 'PORT_UNAVAILABLE', 'STACK_PARTIAL', 'DOCKER_UNAVAILABLE'],
+        run: async (inv) => {
+          const [project, name] = exactArgs(inv, byPath('stack up'), 2)
+          return output(await runStackUp(createContext(), { project, name }), renderStackUp)
+        },
+      },
+      {
+        path: ['stack', 'down'],
+        group: 'Stacks',
+        usage: 'stack down <project> <name>',
+        summary: 'Stop and remove the stack\'s containers; data and images are kept.',
+        flags: [],
+        errors: ['PROJECT_NOT_FOUND', 'PROJECT_AMBIGUOUS', 'STACK_NOT_FOUND', 'DOCKER_UNAVAILABLE'],
+        run: async (inv) => {
+          const [project, name] = exactArgs(inv, byPath('stack down'), 2)
+          return output(await runStackDown(createContext(), { project, name }), renderStackDown)
+        },
+      },
+      {
+        path: ['stack', 'remove'],
+        group: 'Stacks',
+        usage: 'stack remove <project> <name>',
+        summary: 'Down, remove its images where unused, release its ports; volumes/ stays as an orphan.',
+        flags: [],
+        errors: ['PROJECT_NOT_FOUND', 'PROJECT_AMBIGUOUS', 'STACK_NOT_FOUND', 'DOCKER_UNAVAILABLE'],
+        run: async (inv) => {
+          const [project, name] = exactArgs(inv, byPath('stack remove'), 2)
+          return output(await runStackRemove(createContext(), { project, name }), renderStackRemove)
+        },
+      },
+      {
+        path: ['stack', 'list'],
+        group: 'Stacks',
+        usage: 'stack list <project>',
+        summary: 'Stacks with state (running | stopped | partial) and ports.',
+        flags: [],
+        errors: ['PROJECT_NOT_FOUND', 'PROJECT_AMBIGUOUS'],
+        run: async (inv) => {
+          const [project] = exactArgs(inv, byPath('stack list'), 1)
+          return output(await collectStackList(createContext(), project), renderStackList)
+        },
+      },
+    ],
+  },
+
   // ── Deps ───────────────────────────────────────────────────────────────────
   {
     path: ['deps'],
@@ -630,7 +759,7 @@ export const COMMANDS: readonly CommandNode[] = [
     usage: 'down-all',
     summary: 'Stop and remove all bardolier containers.',
     flags: [],
-    errors: ['DOCKER_UNAVAILABLE'],
+    errors: ['STACK_RUNNING', 'DOCKER_UNAVAILABLE'],
     run: async (inv) => {
       noArgs(inv, 'down-all')
       return output(await runDownAll(createContext()), renderDownAll)
@@ -652,7 +781,7 @@ export const COMMANDS: readonly CommandNode[] = [
         description: "Stop the Docker engine without asking, if its VM is what holds the volume.",
       },
     ],
-    errors: ['SSD_NOT_MOUNTED', 'EJECT_BLOCKED', 'EJECT_NOT_APPLICABLE', 'INVALID_ARGUMENT', 'DOCKER_UNAVAILABLE'],
+    errors: ['STACK_RUNNING', 'SSD_NOT_MOUNTED', 'EJECT_BLOCKED', 'EJECT_NOT_APPLICABLE', 'INVALID_ARGUMENT', 'DOCKER_UNAVAILABLE'],
     run: async (inv) => {
       const root = atMostOneArg(inv, 'eject', '<root>')
       const all = boolFlag(inv, '--all')
@@ -694,7 +823,7 @@ export const COMMANDS: readonly CommandNode[] = [
       { name: '--images', description: 'Also remove the base images (bardolier-web, bardolier-ios, bardolier-and). Re-downloadable/rebuildable; left alone by default.' },
       { name: '--force', description: 'Skip the confirmation prompt.' },
     ],
-    errors: ['DOCKER_UNAVAILABLE', 'INVALID_ARGUMENT'],
+    errors: ['PROJECT_HAS_STACKS', 'DOCKER_UNAVAILABLE', 'INVALID_ARGUMENT'],
     run: async (inv) => {
       noArgs(inv, 'teardown')
       return output(

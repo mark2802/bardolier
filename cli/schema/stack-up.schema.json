@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bardolier.local/schema/stack-up.schema.json",
+  "title": "bardolier stack up output",
+  "description": "A stack after `bardolier stack up`. cli-spec.md §6 (Stacks).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "project",
+    "stack",
+    "state",
+    "already_running",
+    "ports",
+    "derived_path"
+  ],
+  "properties": {
+    "project": {
+      "type": "string",
+      "minLength": 1
+    },
+    "stack": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+$"
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "running",
+        "stopped",
+        "partial"
+      ]
+    },
+    "already_running": {
+      "type": "boolean"
+    },
+    "ports": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/stack_port"
+      }
+    },
+    "derived_path": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "$defs": {
+    "stack_port": {
+      "type": "object",
+      "description": "One published stack port: allocated once from the owner's number, stable for life (cli-spec.md §5).",
+      "additionalProperties": false,
+      "required": [
+        "service",
+        "container_port",
+        "protocol",
+        "host_port"
+      ],
+      "properties": {
+        "service": {
+          "type": "string",
+          "minLength": 1
+        },
+        "container_port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "protocol": {
+          "type": "string",
+          "enum": [
+            "tcp",
+            "udp"
+          ]
+        },
+        "host_port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        }
+      }
+    }
+  }
+}

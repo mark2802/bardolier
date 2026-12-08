@@ -30,6 +30,29 @@ export type ProjectExtraPort = {
   host_port: number
 }
 
+export const STACK_PROTOCOLS = ['tcp', 'udp'] as const
+export type StackProtocol = (typeof STACK_PROTOCOLS)[number]
+
+/** One port a stack publishes (§5): allocated once from the owner's number upward, stable for life. */
+export type StackPort = {
+  service: string
+  container_port: number
+  protocol: StackProtocol
+  host_port: number
+}
+
+/**
+ * The owner's own compose file, hosted under `stacks/<name>/` (§3, §6 Stacks).
+ * Only what bardolier decides lives here; the file itself is never read back
+ * for anything it can ask Compose instead.
+ */
+export type ProjectStack = {
+  /** Folder under `work/` that the file's relative paths resolve against. Absent = the stack folder. */
+  project_dir?: string
+  /** Sorted by service, container_port, protocol. */
+  ports: StackPort[]
+}
+
 export type ProjectManifest = {
   name: string
   archetype: Archetype
@@ -67,6 +90,8 @@ export type ProjectManifest = {
    * is known and the manifest is being written anyway.
    */
   app_port?: number
+  /** Hosted compose stacks, keyed by `^[a-z0-9]+$` name. Absent/empty = none. */
+  stacks?: Record<string, ProjectStack>
   /** RFC 3339 / ISO 8601 UTC timestamp. */
   created: string
 }

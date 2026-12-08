@@ -81,6 +81,37 @@ export type ComposeTarget = {
   readonly env?: Readonly<Record<string, string>>
 }
 
+/**
+ * A hosted stack (§6 Stacks): the owner's file plus bardolier's derived one,
+ * with every path Compose might otherwise guess named explicitly — `-p`,
+ * `--project-directory`, and `--env-file`, so no `.env` in `work/` can steer it.
+ */
+export type StackTarget = {
+  /** `bardolier_<project>-<stack>`. */
+  readonly project: string
+  readonly projectDirectory: string
+  readonly envFile: string
+  /** `compose.yml`, then `derived.yml` once one is rendered. */
+  readonly files: readonly string[]
+}
+
+/** `compose config --format json`: the model, or Compose's own reason it could not build one. */
+export type ComposeConfigResult =
+  | { readonly ok: true; readonly model: unknown }
+  | { readonly ok: false; readonly message: string }
+
+/** One container `docker ps -a` lists with a Compose project label, running or not. */
+export type ComposeContainer = {
+  /** `com.docker.compose.project`. */
+  readonly project: string
+  /** `com.docker.compose.service`. */
+  readonly service: string
+  /** `running`, `exited`, `created`, … */
+  readonly state: string
+  /** Parsed from `Exited (<n>)`; null while running or when Docker does not say. */
+  readonly exitCode: number | null
+}
+
 /** One command to run inside an already-running container. */
 export type ContainerExec = {
   readonly container: string
@@ -119,6 +150,8 @@ export type ImageInfo = {
   readonly labels: Readonly<Record<string, string>>
   /** `RepoTags`; empty for an untagged (dangling) image. */
   readonly tags: readonly string[]
+  /** `Config.Volumes` paths, sorted — what a stack must bind or Docker makes anonymous volumes of. */
+  readonly volumes: readonly string[]
 }
 
 export type Docker = {
@@ -149,6 +182,22 @@ export type Docker = {
   composeDown(target: ComposeTarget): Promise<void>
   /** `docker build` with host UID/GID build args. */
   build(request: BuildRequest): Promise<void>
+  /** `compose config --format json` for a stack; `interpolate: false` adds `--no-interpolate`. Never throws. */
+  stackConfig(target: StackTarget, options: { readonly interpolate: boolean }): Promise<ComposeConfigResult>
+  /** `compose pull --policy missing --ignore-buildable`: fetch only what is absent. */
+  stackPull(target: StackTarget): Promise<void>
+  /** `compose build`, for a stack with `build:` services. */
+  stackBuild(target: StackTarget): Promise<void>
+  /**
+   * `compose up --detach` without building or pulling — both happened first.
+   * Does not throw on a non-zero exit: a service that failed to start is
+   * `STACK_PARTIAL`, the caller's to name, not `DOCKER_UNAVAILABLE`.
+   */
+  stackUp(target: StackTarget): Promise<ExecResult>
+  /** `compose down`, never `-v`; `removeLocalImages` adds `--rmi local` (`stack remove`). */
+  stackDown(target: StackTarget, options: { readonly removeLocalImages: boolean }): Promise<void>
+  /** Every container carrying a Compose project label, stopped ones included. Memoised like the other queries. */
+  composeContainers(): Promise<readonly ComposeContainer[]>
   /** `docker pull <ref>` — `update` re-pulling a service image within its catalogue tag. */
   pull(ref: string): Promise<void>
   /** `docker image inspect`, or null when there is no such image locally. */
@@ -387,6 +436,36 @@ export function createDocker(runner: DockerRunner = execDocker()): Docker {
   }
   let images = memoise(readImages)
 
+  const readComposeContainers = async () => {
+    const result = await ok(
+      ['ps', '--all', '--no-trunc', '--filter', 'label=com.docker.compose.project', '--format', '{{json .}}'],
+      'list containers',
+    )
+    return parseJsonLines(result.stdout).map((row): ComposeContainer => {
+      const labels = parseLabels(str(row, 'Labels'))
+      const exited = /^Exited \((-?\d+)\)/.exec(str(row, 'Status'))
+      return {
+        project: labels['com.docker.compose.project'] ?? '',
+        service: labels['com.docker.compose.service'] ?? '',
+        state: str(row, 'State'),
+        exitCode: exited ? Number(exited[1]) : null,
+      }
+    })
+  }
+  let composeContainers = memoise(readComposeContainers)
+
+  const stackArgs = (target: StackTarget, args: readonly string[]) => [
+    'compose',
+    '--project-name',
+    target.project,
+    '--project-directory',
+    target.projectDirectory,
+    '--env-file',
+    target.envFile,
+    ...target.files.flatMap((file) => ['--file', file]),
+    ...args,
+  ]
+
   const compose = (target: ComposeTarget, args: readonly string[], what: string) =>
     ok(
       ['compose', '--file', target.file, '--project-name', target.project, ...args],
@@ -402,6 +481,7 @@ export function createDocker(runner: DockerRunner = execDocker()): Docker {
     volumes: () => volumes(),
     volumeSizes: () => volumeSizes(),
     images: () => images(),
+    composeContainers: () => composeContainers(),
 
     refresh() {
       runningContainers = memoise(readRunningContainers)
@@ -409,6 +489,7 @@ export function createDocker(runner: DockerRunner = execDocker()): Docker {
       volumes = memoise(readVolumes)
       volumeSizes = memoise(readVolumeSizes)
       images = memoise(readImages)
+      composeContainers = memoise(readComposeContainers)
     },
 
     exec: (request) =>
@@ -447,6 +528,43 @@ export function createDocker(runner: DockerRunner = execDocker()): Docker {
       docker.refresh()
     },
 
+    async stackConfig(target, options) {
+      // `--no-env-resolution`: the model is for paths, ports and images, and an
+      // inlined env_file would put the owner's secrets in this process for nothing.
+      const flags = options.interpolate ? ['--no-env-resolution'] : ['--no-interpolate']
+      const result = await runner(stackArgs(target, ['config', '--format', 'json', ...flags]))
+      if (result.code !== 0) return { ok: false, message: result.stderr.trim() || `docker compose exited ${result.code}` }
+      try {
+        return { ok: true, model: JSON.parse(result.stdout) as unknown }
+      } catch {
+        return { ok: false, message: 'docker compose config printed something that is not JSON' }
+      }
+    },
+
+    async stackPull(target) {
+      await ok(stackArgs(target, ['pull', '--policy', 'missing', '--ignore-buildable']), `pull images for ${target.project}`, MUTATION_TIMEOUT_MS)
+      docker.refresh()
+    },
+
+    async stackBuild(target) {
+      await ok(stackArgs(target, ['build']), `build ${target.project}`, MUTATION_TIMEOUT_MS)
+      docker.refresh()
+    },
+
+    async stackUp(target) {
+      const result = await runner(stackArgs(target, ['up', '--detach', '--remove-orphans', '--no-build', '--pull', 'never']), {
+        timeoutMs: MUTATION_TIMEOUT_MS,
+      })
+      docker.refresh()
+      return result
+    },
+
+    async stackDown(target, options) {
+      const rmi = options.removeLocalImages ? ['--rmi', 'local'] : []
+      await ok(stackArgs(target, ['down', '--remove-orphans', ...rmi]), `stop ${target.project}`, MUTATION_TIMEOUT_MS)
+      docker.refresh()
+    },
+
     async pull(ref) {
       await ok(['pull', ref], `pull ${ref}`, MUTATION_TIMEOUT_MS)
       docker.refresh()
@@ -465,7 +583,9 @@ export function createDocker(runner: DockerRunner = execDocker()): Docker {
       }
       const repoTags = row['RepoTags']
       const tags = Array.isArray(repoTags) ? repoTags.filter((tag): tag is string => typeof tag === 'string') : []
-      return { id: str(row, 'Id'), created: str(row, 'Created'), labels, tags }
+      const rawVolumes = config && typeof config === 'object' ? (config as Record<string, unknown>)['Volumes'] : null
+      const volumes = rawVolumes && typeof rawVolumes === 'object' ? Object.keys(rawVolumes).sort() : []
+      return { id: str(row, 'Id'), created: str(row, 'Created'), labels, tags, volumes }
     },
 
     async containerImageId(name) {
