@@ -177,9 +177,10 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["name", "state", "failed_services", "ports"],
+            "required": ["name", "state", "failed_services", "ports", "linked"],
             "properties": {
               "name": { "type": "string", "pattern": "^[a-z0-9]+$" },
+              "linked": { "type": "boolean", "description": "Shares a network with the dev container (`stack link`). Additive (phase 44)." },
               "state": { "type": "string", "enum": ["running", "stopped", "partial"] },
               "failed_services": { "type": "array", "items": { "type": "string", "minLength": 1 } },
               "ports": {

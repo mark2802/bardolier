@@ -7,6 +7,11 @@
   "additionalProperties": false,
   "required": ["project", "state", "was_running", "data_kept"],
   "properties": {
+    "stopped_stacks": {
+      "type": "array",
+      "description": "`<project>/<stack>` stopped by `--stacks`, sorted; empty without it. Additive (phase 44).",
+      "items": { "type": "string", "pattern": "^[^/]+/[a-z0-9]+$" }
+    },
     "project": { "type": "string", "minLength": 1 },
     "state": { "type": "string", "enum": ["running", "stopped", "partial"] },
     "was_running": { "type": "boolean", "description": "False when down was an idempotent no-op (§2)." },

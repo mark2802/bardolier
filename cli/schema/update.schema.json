@@ -7,6 +7,32 @@
   "additionalProperties": false,
   "required": ["claude_code_version", "bases", "derived", "services", "removed", "skipped_roots", "stale_agent_copies"],
   "properties": {
+    "stacks": {
+      "type": "array",
+      "description": "Each stack on a readable root: its images pulled as the file names them, its build: services rebuilt. Additive (phase 44).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["project", "stack", "images", "skipped"],
+        "properties": {
+          "project": { "type": "string", "minLength": 1 },
+          "stack": { "type": "string", "pattern": "^[a-z0-9]+$" },
+          "images": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["image", "changed"],
+              "properties": {
+                "image": { "type": "string", "minLength": 1 },
+                "changed": { "type": "boolean" }
+              }
+            }
+          },
+          "skipped": { "type": ["string", "null"], "description": "Compose's reason the file could not be read; null when it was updated." }
+        }
+      }
+    },
     "claude_code_version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$", "description": "The Claude Code release every refreshed base image now carries." },
     "bases": {
       "type": "array",

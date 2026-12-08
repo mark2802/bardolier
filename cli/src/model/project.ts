@@ -51,6 +51,8 @@ export type ProjectStack = {
   project_dir?: string
   /** Sorted by service, container_port, protocol. */
   ports: StackPort[]
+  /** On a network the dev container also joins (`stack link`). Absent = separate. */
+  linked?: true
 }
 
 export type ProjectManifest = {

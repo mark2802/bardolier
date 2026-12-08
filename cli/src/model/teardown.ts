@@ -19,6 +19,8 @@ export type TeardownOutput = {
   stray_containers: string[]
   /** False when the daemon was unreachable — containers, symlinks, config are handled regardless. */
   docker_available: boolean
+  /** `<project>/<stack>` stopped on the way, sorted. Additive (phase 44). */
+  stopped_stacks?: string[]
   /** `~/.config/bardolier` (or `$BARDOLIER_CONFIG`'s directory) — config.yml and the root index both live here. */
   config_dir: string
   /** False when there was nothing there to begin with. */
@@ -26,7 +28,7 @@ export type TeardownOutput = {
   /** `bardolier`/`bdlr` links this checkout owned and removed, across every conventional bin directory. */
   unlinked: UninstallLink[]
   /**
-   * Base image tags removed — only when `--images` was passed. Empty
+   * Base image tags, then stack-built image tags, removed — only when `--images` was passed. Empty
    * (not omitted) when `--images` was not given, so the app never has to
    * infer the flag from an absent key.
    */

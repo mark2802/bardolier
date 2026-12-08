@@ -64,8 +64,10 @@ import {
   renderStackRemove,
   renderStackUp,
   renderStackUpdate,
+  renderStackLink,
   runStackAdd,
   runStackDown,
+  runStackLink,
   runStackRemove,
   runStackUp,
   runStackUpdate,
@@ -226,7 +228,7 @@ export const COMMANDS: readonly CommandNode[] = [
       },
     ],
     errors: [
-      'PROJECT_HAS_STACKS',
+      'STACK_RUNNING',
       'SSD_NOT_MOUNTED',
       'PROJECT_NOT_FOUND',
       'PROJECT_AMBIGUOUS',
@@ -289,7 +291,7 @@ export const COMMANDS: readonly CommandNode[] = [
     summary: 'Move a project to another configured root — its ports and everything inside stay unchanged.',
     flags: [{ name: '--root', arg: '<name>', description: 'The configured root to move the project onto. Required.' }],
     errors: [
-      'PROJECT_HAS_STACKS',
+      'STACK_RUNNING',
       'SSD_NOT_MOUNTED',
       'PROJECT_NOT_FOUND',
       'PROJECT_AMBIGUOUS',
@@ -351,18 +353,22 @@ export const COMMANDS: readonly CommandNode[] = [
   {
     path: ['down'],
     group: 'Projects',
-    usage: 'down <name> [--no-handoff]',
+    usage: 'down <name> [--no-handoff] [--stacks]',
     summary: "Stop and remove the project's containers. Data persists. Idempotent.",
     flags: [
       {
         name: '--no-handoff',
         description: "Skip the handoff note. By default `down` records the repository's state and asks the agent in the dev container to summarise the session before it goes.",
       },
+      { name: '--stacks', description: "Also stop the project's running stacks, which otherwise run on." },
     ],
     errors: ['SSD_NOT_MOUNTED', 'PROJECT_NOT_FOUND', 'PROJECT_AMBIGUOUS', 'DOCKER_UNAVAILABLE'],
     run: async (inv) => {
       const [name] = exactArgs(inv, byPath('down'), 1)
-      return output(await runDown(createContext(), name, { noHandoff: boolFlag(inv, '--no-handoff') }), renderDown)
+      return output(
+        await runDown(createContext(), name, { noHandoff: boolFlag(inv, '--no-handoff'), stacks: boolFlag(inv, '--stacks') }),
+        renderDown,
+      )
     },
   },
   {
@@ -375,7 +381,6 @@ export const COMMANDS: readonly CommandNode[] = [
       { name: '--purge', description: "Destroy the project's data (data/ and home/) with it. Required when it holds any." },
     ],
     errors: [
-      'PROJECT_HAS_STACKS',
       'SSD_NOT_MOUNTED',
       'PROJECT_NOT_FOUND',
       'PROJECT_AMBIGUOUS',
@@ -415,7 +420,7 @@ export const COMMANDS: readonly CommandNode[] = [
         flags: [],
         // An unreadable root degrades allocation rather than raising
         // ROOT_UNREADABLE — see `degraded_roots` on the payload.
-        errors: ['PROJECT_NOT_FOUND', 'PROJECT_AMBIGUOUS', 'PROJECT_RUNNING', 'SERVICE_ATTACHED', 'SERVICE_UNKNOWN', 'PORT_UNAVAILABLE'],
+        errors: ['PROJECT_NOT_FOUND', 'PROJECT_AMBIGUOUS', 'PROJECT_RUNNING', 'SERVICE_ATTACHED', 'SERVICE_UNKNOWN', 'PORT_UNAVAILABLE', 'STACK_INVALID'],
         run: async (inv) => {
           const [project, service] = exactArgs(inv, byPath('service add'), 2)
           return output(await runServiceAdd(createContext(), { project, service }), renderServiceAdd)
@@ -518,7 +523,7 @@ export const COMMANDS: readonly CommandNode[] = [
   {
     path: ['stack'],
     group: 'Stacks',
-    usage: 'stack <add | update | up | down | remove | list>',
+    usage: 'stack <add | update | up | down | remove | link | list>',
     summary: "The owner's own compose files, hosted under the project: allocated ports, data under the root.",
     flags: [],
     errors: [],
@@ -609,6 +614,18 @@ export const COMMANDS: readonly CommandNode[] = [
         run: async (inv) => {
           const [project, name] = exactArgs(inv, byPath('stack remove'), 2)
           return output(await runStackRemove(createContext(), { project, name }), renderStackRemove)
+        },
+      },
+      {
+        path: ['stack', 'link'],
+        group: 'Stacks',
+        usage: 'stack link <project> <name> [--off]',
+        summary: 'Share a network with the dev container (or stop, with --off); applies at the next up and stack up.',
+        flags: [{ name: '--off', description: 'Give the stack its own network again.' }],
+        errors: ['PROJECT_NOT_FOUND', 'PROJECT_AMBIGUOUS', 'STACK_NOT_FOUND', 'STACK_RUNNING', 'PROJECT_RUNNING', 'STACK_INVALID'],
+        run: async (inv) => {
+          const [project, name] = exactArgs(inv, byPath('stack link'), 2)
+          return output(await runStackLink(createContext(), { project, name, off: boolFlag(inv, '--off') }), renderStackLink)
         },
       },
       {
@@ -756,19 +773,19 @@ export const COMMANDS: readonly CommandNode[] = [
   {
     path: ['down-all'],
     group: 'Lifecycle / SSD',
-    usage: 'down-all',
-    summary: 'Stop and remove all bardolier containers.',
-    flags: [],
+    usage: 'down-all [--stacks]',
+    summary: 'Stop and remove all bardolier containers. Refuses while a stack runs, unless --stacks.',
+    flags: [{ name: '--stacks', description: 'Stop every running stack too; data and images are kept.' }],
     errors: ['STACK_RUNNING', 'DOCKER_UNAVAILABLE'],
     run: async (inv) => {
       noArgs(inv, 'down-all')
-      return output(await runDownAll(createContext()), renderDownAll)
+      return output(await runDownAll(createContext(), { stacks: boolFlag(inv, '--stacks') }), renderDownAll)
     },
   },
   {
     path: ['eject'],
     group: 'Lifecycle / SSD',
-    usage: 'eject [<root> | --all] [--stop-docker]',
+    usage: 'eject [<root> | --all] [--stop-docker] [--stacks]',
     summary:
       'down-all, check host holders via lsof, then eject a root\'s volume. Never forces. The root name is required unless exactly one configured root is a removable volume, or --all is given to eject every removable root, best-effort.',
     flags: [
@@ -780,20 +797,22 @@ export const COMMANDS: readonly CommandNode[] = [
         name: '--stop-docker',
         description: "Stop the Docker engine without asking, if its VM is what holds the volume.",
       },
+      { name: '--stacks', description: 'Stop every running stack first; without it a running stack refuses.' },
     ],
     errors: ['STACK_RUNNING', 'SSD_NOT_MOUNTED', 'EJECT_BLOCKED', 'EJECT_NOT_APPLICABLE', 'INVALID_ARGUMENT', 'DOCKER_UNAVAILABLE'],
     run: async (inv) => {
       const root = atMostOneArg(inv, 'eject', '<root>')
       const all = boolFlag(inv, '--all')
       const stopDocker = boolFlag(inv, '--stop-docker')
+      const stacks = boolFlag(inv, '--stacks')
       if (all && root !== null) {
         throw new BardolierError('INVALID_ARGUMENT', '`bardolier eject` takes either <root> or --all, not both.')
       }
       if (all) {
-        return output(await runEjectAll(createContext(), { stopDocker }), renderEjectAll)
+        return output(await runEjectAll(createContext(), { stopDocker, stacks }), renderEjectAll)
       }
       return output(
-        await runEject(createContext(), { ...(root !== null ? { root } : {}), stopDocker }),
+        await runEject(createContext(), { ...(root !== null ? { root } : {}), stopDocker, stacks }),
         renderEject,
       )
     },
@@ -823,7 +842,7 @@ export const COMMANDS: readonly CommandNode[] = [
       { name: '--images', description: 'Also remove the base images (bardolier-web, bardolier-ios, bardolier-and). Re-downloadable/rebuildable; left alone by default.' },
       { name: '--force', description: 'Skip the confirmation prompt.' },
     ],
-    errors: ['PROJECT_HAS_STACKS', 'DOCKER_UNAVAILABLE', 'INVALID_ARGUMENT'],
+    errors: ['DOCKER_UNAVAILABLE', 'INVALID_ARGUMENT'],
     run: async (inv) => {
       noArgs(inv, 'teardown')
       return output(

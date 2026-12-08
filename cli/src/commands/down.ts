@@ -21,6 +21,7 @@ import type { ProjectManifest } from '../model/project.ts'
 import type { ServiceCatalogue } from '../model/catalogue.ts'
 import { composePath, observeProject, regenerateCompose, requireProject } from '../workspace.ts'
 import { writeHandoff } from '../handoff.ts'
+import { stopStacks } from './stack.ts'
 
 /**
  * `compose down` needs a file describing what to remove. If it is missing — a
@@ -43,6 +44,8 @@ export type DownOptions = {
    * `--no-handoff` is how a human passes it.
    */
   readonly noHandoff?: boolean
+  /** `--stacks`: also `stack down` the project's running stacks, which otherwise run on. */
+  readonly stacks?: boolean
 }
 
 export async function runDown(
@@ -64,6 +67,7 @@ export async function runDown(
     : await writeHandoff(ctx, { manifest, dir, devRunning: before.devRunning })
 
   await ctx.docker.composeDown({ file, project: composeProject(manifest.name), cwd: dir })
+  const stoppedStacks = options.stacks ? await stopStacks(ctx, manifest.name) : []
 
   return {
     project: manifest.name,
@@ -72,6 +76,7 @@ export async function runDown(
     data_kept: true,
     handoff_path: handoff?.path ?? null,
     handoff_summarised: handoff?.summarised ?? false,
+    stopped_stacks: stoppedStacks,
   }
 }
 
@@ -80,6 +85,7 @@ export function renderDown(output: DownOutput): string[] {
     output.was_running ? `${output.project} stopped.` : `${output.project} was already stopped.`,
     '  Data kept: named volumes and the project directory are untouched.',
   ]
+  if (output.stopped_stacks && output.stopped_stacks.length > 0) lines.push(`  Stopped stacks: ${output.stopped_stacks.join(', ')}.`)
   if (output.handoff_path) {
     lines.push(
       output.handoff_summarised

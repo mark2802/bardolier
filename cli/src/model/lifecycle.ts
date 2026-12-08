@@ -58,6 +58,8 @@ export type CloneOutput = NewOutput & {
   with_content: boolean
   /** Bytes copied across those four folders; 0 for a shape-only clone. */
   bytes_copied: number
+  /** The source's stacks left behind: a shape clone copies no `work/` for their paths to resolve into. Additive (phase 44). */
+  stacks_skipped?: string[]
 }
 
 /** What `up` published. Mirrors the §7 service fields the app needs immediately. */
@@ -133,6 +135,8 @@ export type DownOutput = {
   was_running: boolean
   /** Data always persists. Kept explicit so the app can say so in the UI. */
   data_kept: true
+  /** `<project>/<stack>` stopped by `--stacks`, sorted; empty without it. Additive (phase 44). */
+  stopped_stacks?: string[]
 }
 
 export type DeleteOutput = {

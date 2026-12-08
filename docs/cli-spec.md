@@ -40,7 +40,7 @@ grows to provide it.
   `PORT_UNAVAILABLE`, `VOLUME_IN_USE`, `EJECT_BLOCKED`, `EJECT_NOT_APPLICABLE`,
   `ROOT_UNREADABLE`, `INSUFFICIENT_SPACE`, `DOCKER_UNAVAILABLE`,
   `STACK_EXISTS`, `STACK_NOT_FOUND`, `STACK_INVALID`, `STACK_RUNNING`,
-  `STACK_PARTIAL`, `PROJECT_HAS_STACKS`.
+  `STACK_PARTIAL`; `PROJECT_HAS_STACKS` is reserved, no longer raised (phase 44).
 - **No partial mutation of a running project:** service add/remove, port
   add/remove and deps add/remove require the project stopped and fail
   `PROJECT_RUNNING` otherwise.
@@ -162,6 +162,7 @@ stacks:                   # hosted compose (§6 Stacks); absent/empty = none
                           # absent = the stack folder
     ports:                # sorted; one per published port, stable for life (§5)
       - { service: api, container_port: 8080, protocol: tcp, host_port: 8080 }
+    linked: true          # shares a network with the dev container; absent = separate
 created: 2026-08-19T10:00:00Z
 ```
 
@@ -325,8 +326,12 @@ All commands accept `--json`. `<name>` is a project; `<svc>` a catalogue key.
   `--with-content` copies all four folders of §3 — `work/`, `data/`, `local/`
   and `home/` — byte-for-byte, keeps the source's `work_folder` and writes no seeds
   (§10), and requires the source stopped
-  (`PROJECT_RUNNING`), because service state copied out from under a running
-  Postgres is torn. A clone means an identical copy; the consequence to know is
+  (`PROJECT_RUNNING`, or `STACK_RUNNING` for a running stack), because service
+  state copied out from under a running Postgres is torn. Stacks travel only
+  with `--with-content`, which copies `stacks/` too, keeps `linked`, and
+  allocates each stack port fresh, upward from the source's; a shape clone
+  names them in `stacks_skipped`, since their paths resolve into the `work/`
+  it does not copy. A clone means an identical copy; the consequence to know is
   that Claude Code files its transcripts by working directory and the agent
   starts in the same `work/` folder (§10), so `claude --continue` in a fresh clone
   resumes the SOURCE's last conversation until a new one is started. The copy is
@@ -342,9 +347,9 @@ All commands accept `--json`. `<name>` is a project; `<svc>` a catalogue key.
   configured root. `--root` is required; naming the root the project already
   occupies is an idempotent no-op (`moved: false`), even against a running
   project — nothing moves, so nothing needs stopping. Otherwise the project
-  must be stopped (`PROJECT_RUNNING`): moving the bind sources out from under
-  live containers leaves them running against a directory that no longer
-  exists. Two roots on one filesystem move with `rename(2)` — instant, atomic,
+  must be stopped (`PROJECT_RUNNING`), and so must its stacks (`STACK_RUNNING`):
+  moving the bind sources out from under live containers leaves them running
+  against a directory that no longer exists. Two roots on one filesystem move with `rename(2)` — instant, atomic,
   no window where the project exists twice; across devices (`EXDEV`) falls back
   to the staged copy `<target>/.<name>.incoming` (as `clone`), removing the
   source only once the copy is complete. Nothing inside the directory is
@@ -371,13 +376,15 @@ All commands accept `--json`. `<name>` is a project; `<svc>` a catalogue key.
   `attribution: {commit: "", pr: ""}` if it has no `attribution` key (§9).
   Its output carries `stale_agent_copy` (a host path) when the project's
   `home/.local/bin/claude` exists (§6 `update`); it is never deleted.
-- `bardolier down <name> [--no-handoff]` — stop + remove this project's containers.
+- `bardolier down <name> [--no-handoff] [--stacks]` — stop + remove this project's containers.
   Data persists. Writes the handoff note first (§12) unless `--no-handoff`.
+  Stacks keep running unless `--stacks`, which `stack down`s each
+  (`stopped_stacks`).
 - `bardolier delete <name> [--force] [--purge]` — remove containers, then the
   project dir. Prompts unless `--force`. Releases the project's ports. The
   project's data is INSIDE the directory (§3), so removing the directory
   destroys it and "keep the data" cannot mean anything — there is no
-  `--keep-data`. A project whose `data/` or `home/` holds anything fails
+  `--keep-data`. A project whose `data/`, `home/` or any `stacks/<name>/volumes/` holds anything fails
   `PROJECT_HAS_DATA`, naming what would go and its size; `--purge` is the only
   way through. `--force` governs the prompt, never the data. The unedited
   `home/.claude/settings.json` default `up` writes does not count as data.
@@ -386,7 +393,8 @@ All commands accept `--json`. `<name>` is a project; `<svc>` a catalogue key.
 - `bardolier service add <project> <svc>` — attach; assign host port; regenerate
   compose. An unreadable root degrades allocation rather than blocking it (§5)
   and names it in `degraded_roots`. Errors `PROJECT_RUNNING`,
-  `SERVICE_ATTACHED`, `SERVICE_UNKNOWN`.
+  `SERVICE_ATTACHED`, `SERVICE_UNKNOWN`, `STACK_INVALID` (a linked stack's
+  service already has the name, §6 Stacks).
 - `bardolier service remove <project> <svc>` — detach; regenerate compose; **keep
   `data/<svc>`** (it becomes an orphan of this project). Release the host port.
   Errors `PROJECT_RUNNING`, `SERVICE_NOT_ATTACHED`.
@@ -431,16 +439,26 @@ compose"). Compose project `bardolier_<project>-<name>`; every call passes `-p`,
 - `bardolier stack down <project> <name>` — `compose down`; data and images kept.
 - `bardolier stack remove <project> <name>` — down with `--rmi local`; each
   pulled image is then removed unless a container uses it (Docker refuses).
-  Ports are released and the definition deleted; a non-empty `volumes/` stays
-  as the orphan `<project>/stacks/<name>` (Volumes, below), and `delete` counts
-  it as data.
+  Ports are released, the link network removed, and the definition deleted; a
+  non-empty `volumes/` stays as the orphan `<project>/stacks/<name>` (Volumes,
+  below), and `delete` counts it as data. A linked stack needs the dev
+  container stopped (`PROJECT_RUNNING`), which holds the network.
+- `bardolier stack link <project> <name> [--off]` — the stack opts in to (or,
+  with `--off`, out of) the network `bardolier_<project>-<name>_link`, which the
+  dev container also joins (§9). Refused while the stack or the dev container
+  runs; applies at the next `up` and `stack up`, each of which creates the
+  network if missing. While linked, no stack service may share a name with
+  `dev`, an attached service, or a service of another linked stack: Compose
+  aliases each by name, so `link`, `stack update` and `service add` refuse a
+  clash with `STACK_INVALID`, naming both sides. Not isolation either way:
+  published ports stay reachable from the dev container through
+  `host.docker.internal`.
 - `bardolier stack list <project>` — name, state (`running | stopped |
   partial`), `failed_services`, ports. A one-shot service that exited 0 counts as up.
-- Until phase 44, `delete`, `move`, `clone` and `teardown` refuse a project with
-  stacks (`PROJECT_HAS_STACKS`), `down-all` and `eject` refuse while any stack
-  runs (`STACK_RUNNING`, naming them), and a stack shares no network with the
-  dev container. A separate network is not isolation: published ports stay
-  reachable from the dev container through `host.docker.internal`.
+- Stacks run independently of the dev container. `down --stacks` also stops the
+  project's; `down-all` and `eject` refuse while any runs (`STACK_RUNNING`,
+  naming them) unless `--stacks`. `delete` takes each out of Docker as
+  `stack remove` does; `move` and `clone --with-content` refuse while one runs.
 
 ### Deps
 - `bardolier deps add <project> <package...>` — declare one or more apt package
@@ -485,9 +503,11 @@ compose"). Compose project `bardolier_<project>-<name>`; every call passes `-p`,
   `VOLUME_IN_USE` if still claimed.
 
 ### Lifecycle / SSD
-- `bardolier down-all` — stop + remove all bardolier containers, across every root.
-  Containers don't belong to a root, so this stays global.
-- `bardolier eject [<root> | --all]` — the volume is derived from the named root's
+- `bardolier down-all [--stacks]` — stop + remove all bardolier containers, across every root.
+  Containers don't belong to a root, so this stays global. A running stack
+  refuses it (`STACK_RUNNING`) unless `--stacks`, which stops every stack
+  first (`stopped_stacks`).
+- `bardolier eject [<root> | --all] [--stacks]` — `--stacks` passes to `down-all`. The volume is derived from the named root's
   path (the last ancestor directory sharing its `st_dev`); there is no
   `ssd_volume` key that could disagree with it. `[<root>]` may be omitted only
   when exactly one configured root is a mounted, removable volume
@@ -570,7 +590,7 @@ compose"). Compose project `bardolier_<project>-<name>`; every call passes `-p`,
   directory).
 - `bardolier teardown [--images] [--force]` — the inverse of the README's
   Install section, minus the one thing it never promised to be reversible:
-  project data. In order — `down-all`; every `bardolier`/`bdlr` link this
+  project data. In order — `down-all --stacks`, then every link network; every `bardolier`/`bdlr` link this
   checkout owns, across every conventional bin directory, the same
   conservatism `install`'s own linking uses (a real file, or a symlink
   pointing elsewhere, is left alone); then the config directory
@@ -578,7 +598,8 @@ compose"). Compose project `bardolier_<project>-<name>`; every call passes `-p`,
   the root index both live there). **`--images`** additionally removes the
   base images present (`bardolier-web`, `bardolier-ios`, `bardolier-and`) —
   opt-in, since they are multi-gigabyte but fully re-downloadable (`bardolier
-  build` remakes them from scratch); left alone by default. Confirms unless
+  build` remakes them from scratch), and every image Compose built for a stack;
+  left alone by default. Confirms unless
   `--force`, and refuses to guess under `--json` with no terminal to ask
   (`INVALID_ARGUMENT`), the same pattern as `delete` and `volumes rm`. Never
   touches a project directory, a named service/cache volume, or a configured
@@ -619,8 +640,11 @@ compose"). Compose project `bardolier_<project>-<name>`; every call passes `-p`,
   derived image of every distinct `(base_image, extra_packages)` set on a
   readable root (an unreadable root is named in `skipped_roots`, and its
   projects rebuild at their next `up`); `docker pull` each attached service's
-  catalogue image by its exact tag (patches, never a new major); remove the
-  images these superseded and untagged `bardolier.managed` images, each only if
+  catalogue image by its exact tag (patches, never a new major); for each
+  stack, `compose pull` its images as the file names them (a moving tag moves,
+  by the owner's choice) and rebuild its `build:` services with `--pull
+  --no-cache`, reporting a file Compose cannot read in `stacks[].skipped`;
+  remove the images these superseded and untagged `bardolier.managed` images, each only if
   it has no tag left and no container uses it. A running container is
   untouched and switches at its next `up` after a `down` (§7
   `update_pending`). A failed step stops the
@@ -698,7 +722,7 @@ changed to accommodate them.
       ],
       "stacks": [                       // §6 Stacks; [] for none; additive
         { "name": "prod", "state": "running",  // running | stopped | partial
-          "failed_services": [],
+          "failed_services": [], "linked": false,
           "ports": [{ "service": "api", "container_port": 8080, "host_port": 8080 }] }
       ]
     }
@@ -751,6 +775,11 @@ Schema stability is the contract. Additive changes only once the app ships.
   than honoured. Writes go through `workspace.ts`, which skips a write whose
   bytes already match the file on disk: determinism made observable.
 - One user-defined network per project; services and dev container attached.
+  A linked stack adds its `bardolier_<project>-<name>_link` network, declared
+  `external` on both sides: `dev` lists `default` and each link; `derived.yml`
+  adds the link to every stack service, repeating the service's own networks
+  (an override list would otherwise drop the implicit `default`). Absent
+  otherwise, so an unlinked project's file is unchanged.
 - **A stack's `derived.yml`** (§6 Stacks) follows the same "never read back"
   rule, and uses absolute paths only (relative ones resolve against the
   project directory). Per service: `container_name: !reset null`, and

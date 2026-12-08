@@ -23,7 +23,7 @@ import { CONTAINER_DATA, CONTAINER_LOCAL, CONTAINER_WORK, DATA_DIR, HOME_DIR, LO
 import { ARCHETYPE_APP_PORT } from './model/archetype.ts'
 import { extraPortNames } from './extraports.ts'
 import { selectedImage } from './deps.ts'
-import { composeProject, devContainerName, serviceContainerName } from './naming.ts'
+import { composeProject, devContainerName, serviceContainerName, stackLinkNetwork } from './naming.ts'
 import type { ProjectManifest } from './model/project.ts'
 import type { CatalogueService, ServiceCatalogue } from './model/catalogue.ts'
 import type { ImageCache } from './images.ts'
@@ -134,6 +134,14 @@ function extraPublications(manifest: ProjectManifest): string[] {
   })
 }
 
+/** Link networks of the project's linked stacks, sorted by stack name (§6 Stacks). */
+export function linkNetworks(manifest: ProjectManifest): string[] {
+  return Object.keys(manifest.stacks ?? {})
+    .filter((name) => manifest.stacks?.[name]?.linked === true)
+    .sort()
+    .map((name) => stackLinkNetwork(manifest.name, name))
+}
+
 function devService(manifest: ProjectManifest): ComposeService {
   // Present only when the base image is pinned (`bardolier-and`, whose SDK tools
   // are x86_64-only): the key is absent otherwise, so no existing project's
@@ -145,6 +153,7 @@ function devService(manifest: ProjectManifest): ComposeService {
   const app = appPublication(manifest)
   const extra = extraPublications(manifest)
   const ports = [...(app ? [`${app.host}:${app.container}`] : []), ...extra]
+  const links = linkNetworks(manifest)
 
   return {
     container_name: devContainerName(manifest.name),
@@ -183,6 +192,8 @@ function devService(manifest: ProjectManifest): ComposeService {
     // round — their host port is a debugging tap and the app inside talks to
     // them by service name (§5).
     ...(ports.length > 0 ? { ports } : {}),
+    // Absent unless a stack is linked, so no other project's file changes.
+    ...(links.length > 0 ? { networks: ['default', ...links] } : {}),
     labels: {
       [LABEL_PROJECT]: manifest.name,
       [LABEL_ROLE]: 'dev',
@@ -264,6 +275,9 @@ export function composeDocument({ manifest, catalogue }: ComposeInput): Record<s
     services,
   }
   if (Object.keys(volumes).length > 0) document.volumes = volumes
+  // Made by `up`/`stack up`, never by Compose, so either side can start first.
+  const links = linkNetworks(manifest)
+  if (links.length > 0) document.networks = Object.fromEntries(links.map((link) => [link, { name: link, external: true }]))
   return document
 }
 

@@ -29,6 +29,15 @@ export type UpdatedService = {
   changed: boolean
 }
 
+/** One stack's images, pulled as its file names them and its `build:` services rebuilt (phase 44). */
+export type UpdatedStack = {
+  project: string
+  stack: string
+  images: UpdatedService[]
+  /** Compose's reason the file could not be read, when it was skipped; else null. */
+  skipped: string | null
+}
+
 export type SkippedRoot = {
   name: string
   path: string
@@ -51,6 +60,8 @@ export type UpdateOutput = {
   /** Configured roots that could not be read; their projects rebuild at their next `up`. */
   skipped_roots: SkippedRoot[]
   stale_agent_copies: StaleAgentCopy[]
+  /** Additive (phase 44). */
+  stacks?: UpdatedStack[]
 }
 
 export type CheckedImage = {

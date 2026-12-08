@@ -22,8 +22,7 @@ import { BASE_IMAGES } from '../model/archetype.ts'
 import type { TeardownOutput } from '../model/teardown.ts'
 import { conventionalBinDirectories, runUninstall } from '../install.ts'
 import { runDownAll } from './ssd.ts'
-import { refuseStacks } from './stack.ts'
-import { discoverProjects } from '../projects.ts'
+import { LINK_LABEL, parseStackComposeProject } from '../naming.ts'
 
 export type TeardownRequest = {
   readonly images: boolean
@@ -56,7 +55,6 @@ export async function runTeardown(
   request: TeardownRequest,
   binDirs: readonly string[] = conventionalBinDirectories(),
 ): Promise<TeardownOutput> {
-  refuseStacks(discoverProjects(ctx.config).projects.map((p) => p.manifest), 'tear down')
   if (!request.force) {
     if (request.json) {
       throw new BardolierError(
@@ -65,13 +63,15 @@ export async function runTeardown(
       )
     }
     const scope = request.images
-      ? 'every bardolier container, the `bardolier`/`bdlr` PATH links, every configured root, and the base images'
-      : 'every bardolier container, the `bardolier`/`bdlr` PATH links, and every configured root'
+      ? 'every bardolier container and stack, the `bardolier`/`bdlr` PATH links, every configured root, and the base and stack-built images'
+      : 'every bardolier container and stack, the `bardolier`/`bdlr` PATH links, and every configured root'
     const confirmed = await ctx.confirm(`Tear down bardolier — stop ${scope}? Project data is never touched.`)
     if (!confirmed) return declined(ctx)
   }
 
-  const down = await runDownAll(ctx)
+  // Confirmed above, so stacks stop too: nothing would be left to manage them.
+  const down = await runDownAll(ctx, { stacks: true })
+  if (down.docker_available) for (const network of await ctx.docker.networkNames(LINK_LABEL)) await ctx.docker.removeNetwork(network)
   const unlinked = runUninstall(binDirs).filter((link) => link.removed)
 
   const imagesRemoved: string[] = []
@@ -81,6 +81,12 @@ export async function runTeardown(
       if (!present.has(repository)) continue
       await ctx.docker.removeImage(repository, 'latest')
       imagesRemoved.push(repository)
+    }
+    // Images Compose built for a stack carry its project label; pulled ones are the owner's.
+    for (const id of await ctx.docker.labelledImages('com.docker.compose.project')) {
+      const info = await ctx.docker.inspectImage(id)
+      if (!info || !parseStackComposeProject(info.labels['com.docker.compose.project'] ?? '')) continue
+      if (await ctx.docker.removeImageId(id)) imagesRemoved.push(info.tags[0] ?? id)
     }
   }
 
@@ -93,6 +99,7 @@ export async function runTeardown(
     stopped: down.stopped,
     stray_containers: down.stray_containers,
     docker_available: down.docker_available,
+    stopped_stacks: down.stopped_stacks ?? [],
     config_dir: configDir,
     config_removed: configRemoved,
     unlinked,
@@ -107,6 +114,7 @@ export function renderTeardown(output: TeardownOutput): string[] {
   if (!output.docker_available) lines.push('Docker was not running, so nothing was up to stop.')
   else if (output.stopped.length === 0) lines.push('Nothing was running.')
   else lines.push(`Stopped ${output.stopped.length} project(s): ${output.stopped.join(', ')}.`)
+  if (output.stopped_stacks && output.stopped_stacks.length > 0) lines.push(`Stopped stacks: ${output.stopped_stacks.join(', ')}.`)
 
   if (output.unlinked.length === 0) lines.push('No `bardolier`/`bdlr` PATH links found to remove.')
   else for (const link of output.unlinked) lines.push(`  Removed ${link.path}`)
@@ -117,7 +125,7 @@ export function renderTeardown(output: TeardownOutput): string[] {
       : `  ${output.config_dir} did not exist.`,
   )
 
-  if (output.images_removed.length > 0) lines.push(`  Removed base image(s): ${output.images_removed.join(', ')}.`)
+  if (output.images_removed.length > 0) lines.push(`  Removed image(s): ${output.images_removed.join(', ')}.`)
 
   lines.push('Project directories and their data were never touched.')
   return lines

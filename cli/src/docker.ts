@@ -184,10 +184,10 @@ export type Docker = {
   build(request: BuildRequest): Promise<void>
   /** `compose config --format json` for a stack; `interpolate: false` adds `--no-interpolate`. Never throws. */
   stackConfig(target: StackTarget, options: { readonly interpolate: boolean }): Promise<ComposeConfigResult>
-  /** `compose pull --policy missing --ignore-buildable`: fetch only what is absent. */
-  stackPull(target: StackTarget): Promise<void>
-  /** `compose build`, for a stack with `build:` services. */
-  stackBuild(target: StackTarget): Promise<void>
+  /** `compose pull --ignore-buildable`: only what is absent (`--policy missing`), or every image with `refresh` (`update`). */
+  stackPull(target: StackTarget, options?: { readonly refresh?: boolean }): Promise<void>
+  /** `compose build`, for a stack with `build:` services; `update` adds `--pull --no-cache`. */
+  stackBuild(target: StackTarget, options?: { readonly pull?: boolean; readonly noCache?: boolean }): Promise<void>
   /**
    * `compose up --detach` without building or pulling — both happened first.
    * Does not throw on a non-zero exit: a service that failed to start is
@@ -206,6 +206,14 @@ export type Docker = {
   containerImageId(name: string): Promise<string | null>
   /** IDs of untagged images carrying this `key=value` label. */
   danglingImages(label: string): Promise<readonly string[]>
+  /** IDs of every image, tagged or not, carrying this label (`key` or `key=value`). */
+  labelledImages(label: string): Promise<readonly string[]>
+  /** Create a network if it is not there yet (a linked stack's, §6 Stacks). */
+  ensureNetwork(name: string, labels: Readonly<Record<string, string>>): Promise<void>
+  /** `docker network rm`; true when it is gone, false when Docker refuses (a container is still attached). */
+  removeNetwork(name: string): Promise<boolean>
+  /** Names of networks carrying this label key. */
+  networkNames(labelKey: string): Promise<readonly string[]>
   /**
    * `docker rmi <id>` without `--force`, so Docker itself refuses an image a
    * container still uses. Returns whether it went: `update`'s clean-up is
@@ -541,13 +549,15 @@ export function createDocker(runner: DockerRunner = execDocker()): Docker {
       }
     },
 
-    async stackPull(target) {
-      await ok(stackArgs(target, ['pull', '--policy', 'missing', '--ignore-buildable']), `pull images for ${target.project}`, MUTATION_TIMEOUT_MS)
+    async stackPull(target, options = {}) {
+      const policy = options.refresh ? [] : ['--policy', 'missing']
+      await ok(stackArgs(target, ['pull', ...policy, '--ignore-buildable']), `pull images for ${target.project}`, MUTATION_TIMEOUT_MS)
       docker.refresh()
     },
 
-    async stackBuild(target) {
-      await ok(stackArgs(target, ['build']), `build ${target.project}`, MUTATION_TIMEOUT_MS)
+    async stackBuild(target, options = {}) {
+      const flags = [...(options.pull ? ['--pull'] : []), ...(options.noCache ? ['--no-cache'] : [])]
+      await ok(stackArgs(target, ['build', ...flags]), `build ${target.project}`, MUTATION_TIMEOUT_MS)
       docker.refresh()
     },
 
@@ -600,6 +610,30 @@ export function createDocker(runner: DockerRunner = execDocker()): Docker {
         'list untagged images',
       )
       return [...new Set(result.stdout.split('\n').map((line) => line.trim()).filter((line) => line.length > 0))]
+    },
+
+    async labelledImages(label) {
+      const result = await ok(['images', '--all', '--quiet', '--no-trunc', '--filter', `label=${label}`], 'list images')
+      return [...new Set(result.stdout.split('\n').map((line) => line.trim()).filter((line) => line.length > 0))]
+    },
+
+    async ensureNetwork(name, labels) {
+      // `network create` on an existing name fails, so ask first.
+      if ((await runner(['network', 'inspect', name])).code === 0) return
+      const args: string[] = ['network', 'create']
+      for (const key of Object.keys(labels).sort()) args.push('--label', `${key}=${labels[key]}`)
+      args.push(name)
+      await ok(args, `create network ${name}`)
+    },
+
+    async removeNetwork(name) {
+      if ((await runner(['network', 'inspect', name])).code !== 0) return true
+      return (await runner(['network', 'rm', name])).code === 0
+    },
+
+    async networkNames(labelKey) {
+      const result = await ok(['network', 'ls', '--format', '{{.Name}}', '--filter', `label=${labelKey}`], 'list networks')
+      return result.stdout.split('\n').map((line) => line.trim()).filter((line) => line.length > 0).sort()
     },
 
     async removeImageId(id) {

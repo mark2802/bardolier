@@ -29,23 +29,24 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'no
 import { dirname, join } from 'node:path'
 import type { Context } from '../context.ts'
 import { BardolierError } from '../errors.ts'
-import { allocateAppPort, allocateExtraPort, allocatePorts } from '../allocator.ts'
+import { allocateAppPort, allocateExtraPort, allocatePorts, allocateStackPorts } from '../allocator.ts'
 import { ARCHETYPE_APP_PORT } from '../model/archetype.ts'
-import type { ProjectManifest } from '../model/project.ts'
+import type { ProjectManifest, ProjectStack, StackPort } from '../model/project.ts'
 import type { CloneOutput } from '../model/lifecycle.ts'
 import type { AttachedService } from '../model/service.ts'
 import { attachedKeys } from '../compose.ts'
 import { extraPortNames } from '../extraports.ts'
 import { describeService } from '../services.ts'
 import { DOCS_DIR, ENV_DOC, envMd, isRenderedEnvMd, seededFiles } from '../scaffold.ts'
-import { DATA_DIR, HOME_DIR, LOCAL_DIR, WORK_DIR, ensureProjectDirs } from '../layout.ts'
+import { DATA_DIR, HOME_DIR, LOCAL_DIR, STACKS_DIR, WORK_DIR, ensureProjectDirs } from '../layout.ts'
 import { findRoot } from '../projects.ts'
 import { composePath, manifestPath, regenerateCompose, requireProject, writeManifest } from '../workspace.ts'
 import { validate } from '../schema.ts'
 import { copyInto, requireSpace, sourceBytes, stageProject, type CopySource } from '../transfer.ts'
 import { formatBytes } from '../volumes.ts'
 import { requireFreeName, requireProjectName, requireRoot, requestedOfflineRoots } from './new.ts'
-import { refuseStacks } from './stack.ts'
+import { refuseRunningStacks } from './stack.ts'
+import { sortStackPorts } from '../stackports.ts'
 import { renderDegradedRoots } from '../rootindex.ts'
 import { requireStopped, resolveServices } from './service.ts'
 
@@ -58,8 +59,8 @@ export type CloneRequest = {
   readonly withContent: boolean
 }
 
-/** The four folders of §3. All of them: a clone is an identical copy. */
-const CONTENT_DIRS = [WORK_DIR, DATA_DIR, LOCAL_DIR, HOME_DIR] as const
+/** The four folders of §3, and hosted stacks. All of them: a clone is an identical copy. */
+const CONTENT_DIRS = [WORK_DIR, DATA_DIR, LOCAL_DIR, HOME_DIR, STACKS_DIR] as const
 
 function contentSources(sourceDir: string): CopySource[] {
   return CONTENT_DIRS.flatMap((name) => {
@@ -73,7 +74,6 @@ function contentSources(sourceDir: string): CopySource[] {
 
 export async function runClone(ctx: Context, request: CloneRequest): Promise<CloneOutput> {
   const source = requireProject(ctx, request.source)
-  refuseStacks([source.manifest], `clone \`${source.name}\``)
   const name = requireProjectName(request.name, 'clone <source> <name> [--root <name>] [--with-content]')
 
   const sourceRoot = findRoot(ctx.config, source.root)
@@ -84,7 +84,10 @@ export async function runClone(ctx: Context, request: CloneRequest): Promise<Clo
   requireFreeName(ctx, name, dir)
 
   // Only content can be torn; a shape clone reads nothing but the manifest.
-  if (request.withContent) await requireStopped(ctx, source, 'copying its content')
+  if (request.withContent) {
+    await requireStopped(ctx, source, 'copying its content')
+    await refuseRunningStacks(ctx, `copy \`${source.name}\`'s content`, source.name)
+  }
 
   const { manifest: from } = source
   const keys = attachedKeys(from)
@@ -139,6 +142,27 @@ export async function runClone(ctx: Context, request: CloneRequest): Promise<Clo
       extraPorts[portName] = { container_port: declared.container_port, host_port: hostPort }
     }
     manifest.extra_ports = extraPorts
+  }
+
+  // Stacks travel with content only: their paths resolve into the source's `work/`.
+  // Each port is allocated fresh, upward from the source's, which it holds.
+  const stackNames = Object.keys(from.stacks ?? {}).sort()
+  if (request.withContent && stackNames.length > 0) {
+    const stacks: Record<string, ProjectStack> = {}
+    for (const stackName of stackNames) {
+      const stack = from.stacks?.[stackName]
+      if (!stack) continue
+      const requests = sortStackPorts(stack.ports).map((p) => ({ key: `stack ${stackName}/${p.service}:${p.container_port}/${p.protocol}`, base: p.host_port, port: p }))
+      const assigned = await allocateStackPorts(ctx, name, requests, [], reserved)
+      const ports = requests.map(({ key, port }): StackPort => ({ ...port, host_port: assigned.get(key) ?? 0 }))
+      reserved.push(...ports.map((p) => p.host_port))
+      stacks[stackName] = {
+        ...(stack.project_dir === undefined ? {} : { project_dir: stack.project_dir }),
+        ports,
+        ...(stack.linked === true ? { linked: true as const } : {}),
+      }
+    }
+    manifest.stacks = stacks
   }
 
   // Validate before anything is written: a manifest that fails its own schema
@@ -205,6 +229,7 @@ export async function runClone(ctx: Context, request: CloneRequest): Promise<Clo
     source: source.name,
     with_content: request.withContent,
     bytes_copied: staged.bytes,
+    stacks_skipped: request.withContent ? [] : stackNames,
     ...(degraded.length > 0 ? { degraded_roots: degraded } : {}),
   }
 }
@@ -214,12 +239,15 @@ export function renderClone(output: CloneOutput): string[] {
   const lines = [
     `Cloned ${output.source} → ${project.name} [${project.archetype}] at ${project.dir}`,
     output.with_content
-      ? `  content:  ${formatBytes(output.bytes_copied)} copied from work/ data/ local/ home/`
+      ? `  content:  ${formatBytes(output.bytes_copied)} copied from work/ data/ local/ home/ stacks/`
       : `  content:  shape only — pass --with-content to copy work/ data/ local/ home/`,
     `  manifest: ${output.manifest_path}`,
     `  compose:  ${output.compose_path}  (generated — do not edit)`,
   ]
   if (output.seeded.length > 0) lines.push(`  seeded:   ${output.seeded.join(', ')}`)
+  if (output.stacks_skipped && output.stacks_skipped.length > 0) {
+    lines.push(`  stacks:   not copied (${output.stacks_skipped.join(', ')}) — pass --with-content to bring them`)
+  }
   if (output.services.length > 0) {
     lines.push('  services:')
     for (const service of output.services) {

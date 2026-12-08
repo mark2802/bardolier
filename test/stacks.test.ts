@@ -20,7 +20,6 @@ import { parseShortPort, renderDerived, stackState, unifiedDiff } from '../cli/s
 import { collectStatus, renderStatus } from '../cli/src/commands/status.ts'
 import { collectStackList, runStackAdd, runStackDown, runStackRemove, runStackUp, runStackUpdate } from '../cli/src/commands/stack.ts'
 import { runDelete } from '../cli/src/commands/delete.ts'
-import { runDownAll } from '../cli/src/commands/ssd.ts'
 import { scanVolumes } from '../cli/src/volumes.ts'
 import type { ComposeContainer, StackTarget } from '../cli/src/docker.ts'
 import type { StackProblem } from '../cli/src/model/stack.ts'
@@ -247,7 +246,7 @@ describe('derived.yml (phase 43: rendered from stubbed image inspection)', () =>
   const imageVolumes = new Map([['db', ['/var/lib/postgresql/data']], ['web', ['/cache/']]])
 
   test('resets names, overrides ports with the allocation (host_ip kept), binds every volume absolutely', () => {
-    const derived = renderDerived({ model, dir, ports, imageVolumes })
+    const derived = renderDerived({ model, dir, ports, imageVolumes, link: null })
     assert.equal(
       derived.text,
       [
@@ -283,8 +282,8 @@ describe('derived.yml (phase 43: rendered from stubbed image inspection)', () =>
   })
 
   test('is byte-stable, and reports a port the manifest has no allocation for', () => {
-    assert.equal(renderDerived({ model, dir, ports, imageVolumes }).text, renderDerived({ model, dir, ports, imageVolumes }).text)
-    assert.equal(renderDerived({ model, dir, ports: [], imageVolumes }).unallocated.length, 1)
+    assert.equal(renderDerived({ model, dir, ports, imageVolumes, link: null }).text, renderDerived({ model, dir, ports, imageVolumes, link: null }).text)
+    assert.equal(renderDerived({ model, dir, ports: [], imageVolumes, link: null }).unallocated.length, 1)
   })
 })
 
@@ -379,23 +378,6 @@ describe('stack up / down / remove (phase 43)', () => {
   })
 })
 
-describe('until phase 44 (guards)', () => {
-  test('delete refuses a project with stacks; down-all refuses while one runs', async () => {
-    const box = sandbox()
-    const model = web(['8080:80'])
-    const ctx = makeContext(box, composeFor(model))
-    await project(ctx, 'demo')
-    const { file } = fixture(box, 'prod', model)
-    await runStackAdd(ctx, { project: 'demo', name: 'prod', file, projectDir: undefined, envFile: undefined })
-    await rejects(runDelete(ctx, { name: 'demo', force: true, purge: true, json: true }), 'PROJECT_HAS_STACKS')
-
-    const docker = stubDocker({ running: ['bardolier_demo-prod-web-1'] })
-    const labelled = { ...docker, runningContainers: async () => [{ names: ['bardolier_demo-prod-web-1'], image: 'x', state: 'running', labels: { 'com.docker.compose.project': 'bardolier_demo-prod' } }] }
-    const error = await rejects(runDownAll(makeContext(box, labelled)), 'STACK_RUNNING')
-    assert.deepEqual(error.details?.stacks, ['demo/prod'])
-  })
-})
-
 describe('a project with no stacks (phase 43: byte-identical)', () => {
   test('its manifest, compose file and human status are unchanged, and status asks Docker nothing new', async () => {
     const box = sandbox()
@@ -425,7 +407,7 @@ describe('a project with no stacks (phase 43: byte-identical)', () => {
     const { file } = fixture(box, 'prod', model, 'services:\n  web: {image: nginx}\n')
     await runStackAdd(ctx, { project: 'demo', name: 'prod', file, projectDir: undefined, envFile: undefined })
     const status = await collectStatus(ctx)
-    assert.deepEqual(status.projects[0]?.stacks, [{ name: 'prod', state: 'running', failed_services: [], ports: [{ service: 'web', container_port: 80, host_port: 8080 }] }])
+    assert.deepEqual(status.projects[0]?.stacks, [{ name: 'prod', state: 'running', failed_services: [], ports: [{ service: 'web', container_port: 80, host_port: 8080 }], linked: false }])
     assert.ok(validate('status', status).valid, validate('status', status).errors.join('\n'))
   })
 })

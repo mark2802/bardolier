@@ -615,6 +615,7 @@ describe('command surface (cli-spec.md §6)', () => {
     'shell',
     'stack add',
     'stack down',
+    'stack link',
     'stack list',
     'stack remove',
     'stack up',
