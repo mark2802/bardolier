@@ -35,8 +35,8 @@ wrong even if its own check passes.
 ## Non-goals
 
 Not a sandbox for untrusted code. Not a deployment, CI or production tool. Not
-a general-purpose container manager — no arbitrary compose, no remote or
-multi-user hosts. Not affiliated with, endorsed by or sponsored by Anthropic.
+a general-purpose container manager — it renders no arbitrary compose, and
+hosts it only as a project's stack; no remote or multi-user hosts. Not affiliated with, endorsed by or sponsored by Anthropic.
 
 ## Decisions taken
 
@@ -53,3 +53,4 @@ depends on them — never inside a plan bullet.
 | Per-project truth | one `project.yml`; no second registry | 2026-08-20 |
 | Cross-root knowledge while a root is offline | a derived index on the internal disk, rebuilt from the manifests, never authoritative | 2026-09-07 |
 | The agent's working folder | recorded in project.yml as work_folder, one folder name under work/; absent means /work; never inferred from file contents | 2026-10-11 |
+| Arbitrary compose | hosted per project as stacks: the owner's file stored outside the dev container, never rendered or edited; bardolier derives what it changes (ports, storage, labels); all stack data lives under the project on its root; separate network unless the stack opts in | 2026-12-08 |
