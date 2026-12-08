@@ -33,15 +33,16 @@ belongs to a later phase, if a real project needs it.
 **`StacksPanel`** (**MANUAL: new Swift file**) has one row per stack, from `status`:
 - A state dot. `partial` lists the failed services as help.
 - A `linked` badge.
-- Each port with click-to-copy `localhost:<host_port>`.
+- Each port, with its host port click-to-copy. `status` gives a stack port no connection hint, and the
+  app composes none.
 - `Start`/`Stop`.
 - `Link`/`Unlink`. It is disabled with a reason while the stack or the dev container runs: "Stop
   `<x>` to change the link; it applies at the next start."
 - `Remove…`. Its confirmation names the stack and says its data stays in Reclaim disk. A linked stack
   is disabled with a reason while the dev container runs.
 
-`STACK_PARTIAL` is a failure, not a notice (§13), so it stays until dismissed or the next good
-`stack up`. No disabled reason is invented beyond what `status` shows. Anything else is a CLI
+`STACK_PARTIAL` is a failure, not a notice (§13). Its banner names the failed services, and the
+row keeps showing them from `status` while the stack stays partial. No disabled reason is invented beyond what `status` shows. Anything else is a CLI
 refusal, relayed verbatim.
 
 **Close all & eject** (§10). The app never passes `--stacks` unasked. On `STACK_RUNNING`,

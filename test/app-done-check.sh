@@ -163,6 +163,25 @@ if docker_ready; then
   fi
 fi
 
+# The stacks panel (phase 45, §6.1) reads `projects[].stacks` from status. A
+# stack is written straight into a manifest: `stack add` needs Docker, and the
+# app needs only what status reports about one.
+$BARDOLIER new gamma --archetype library >/dev/null || bad "new gamma exited non-zero"
+node --input-type=module -e "
+  import { readFileSync, writeFileSync } from 'node:fs'
+  import { parse, stringify } from 'yaml'
+  const m = parse(readFileSync(process.argv[1], 'utf8'))
+  m.stacks = { prod: { linked: true, ports: [{ service: 'api', container_port: 8080, protocol: 'tcp', host_port: 18080 }] } }
+  writeFileSync(process.argv[1], stringify(m))
+" "$MOUNTED/gamma/project.yml" || bad "could not write a stack into gamma's manifest"
+STACK_STATUS="$($BARDOLIER status --json)"
+if schema_assert status "$STACK_STATUS"; then ok "status --json with a stack matches status.schema.json"; else bad "status --json with a stack"; fi
+if json_assert "$STACK_STATUS" 'd.projects.find(p => p.name === "gamma").stacks.some(s => s.name === "prod" && s.linked === true && s.ports[0].host_port === 18080 && Array.isArray(s.failed_services))'; then
+  ok "it reports the stack's name, link and host port, which the panel renders"
+else
+  bad "status did not report the stack the panel renders"
+fi
+
 # ── 4. Sources (app-spec.md §5-§13) ───────────────────────────────────────────
 head "4. Sources"
 
@@ -180,6 +199,7 @@ for file in \
   "$APP/Views/NewProjectPanel.swift" \
   "$APP/Views/ClonePanel.swift" \
   "$APP/Views/MovePanel.swift" \
+  "$APP/Views/StacksPanel.swift" \
   "$APP/Views/ReclaimPanel.swift" \
   "$APP/Views/PreferencesPanel.swift" \
   "$APP/DebugStatusView.swift" \
@@ -247,6 +267,44 @@ if grep -q 'store.move(' "$APP/Views/MovePanel.swift" && grep -q 'client.move(' 
   ok "the panel goes through the store and the store through the client (§4)"
 else
   bad "MovePanel does not route its call through the store and client"
+fi
+
+# Stacks in the menu (phase 45, §6.1, §10).
+if grep -q 'case stacks(project: String)' "$APP/Views/MenuBarRootView.swift"; then
+  ok "MenuPanel carries .stacks(project:)"
+else
+  bad "MenuPanel has no .stacks(project:) case"
+fi
+if grep -q 'if !project.stackList.isEmpty' "$APP/Views/MenuBarRootView.swift" && grep -q 'Stacks…' "$APP/Views/MenuBarRootView.swift"; then
+  ok "ProjectRow offers Stacks… only for a project that has stacks"
+else
+  bad "ProjectRow's Stacks… row is missing or unconditional"
+fi
+if ! grep -q 'Process(' "$APP/Views/StacksPanel.swift" \
+  && grep -q 'store.stackUp(' "$APP/Views/StacksPanel.swift" && grep -q 'client.stackUp(' "$APP/BardolierStore.swift" \
+  && grep -q 'store.stackRemove(' "$APP/Views/StacksPanel.swift" && grep -q 'client.stackRemove(' "$APP/BardolierStore.swift"; then
+  ok "StacksPanel spawns nothing and goes through the store and the client (§4)"
+else
+  bad "StacksPanel does not route its calls through the store and client"
+fi
+if grep -q 'linkBlockedReason' "$APP/Views/StacksPanel.swift" && grep -q 'upStacks' "$APP/Views/MovePanel.swift" && grep -q 'upStacks' "$APP/Views/ClonePanel.swift"; then
+  ok "Link, Move and --with-content say which running container blocks them (§11)"
+else
+  bad "a stack-blocked control is disabled without a reason"
+fi
+# --stacks is consent, never a default: one call site each, behind the button that says so.
+STOP_STACKS="$(grep -rn 'stopStacks: true' "$APP" | grep -v '^\s*//' )"
+if [ "$(printf '%s\n' "$STOP_STACKS" | grep -c .)" = 1 ] && printf '%s' "$STOP_STACKS" | grep -q 'EjectPanel.swift' \
+  && grep -q 'case .stacksRunning(let stacks, let message)' "$APP/Views/EjectPanel.swift"; then
+  ok "down-all/eject get --stacks only from EjectPanel's STACK_RUNNING state"
+else
+  bad "--stacks reaches down-all/eject from somewhere other than the STACK_RUNNING state"
+fi
+DOWN_STACKS="$(grep -rn 'stacks: true' "$APP" | grep -v 'stopStacks')"
+if [ "$(printf '%s\n' "$DOWN_STACKS" | grep -c .)" = 1 ] && printf '%s' "$DOWN_STACKS" | grep -q 'MenuBarRootView.swift'; then
+  ok "down gets --stacks only from Stop with stacks"
+else
+  bad "down --stacks is reachable from somewhere other than Stop with stacks"
 fi
 
 # ── 5. Build settings (the human's manual step) ───────────────────────────────

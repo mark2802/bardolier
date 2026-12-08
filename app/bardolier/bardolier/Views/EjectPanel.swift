@@ -81,6 +81,8 @@ struct EjectPanel: View {
                         notApplicableState(message: message)
                     case .failed(let message):
                         failedState(message: message)
+                    case .stacksRunning(let stacks, let message):
+                        stacksRunningState(stacks: stacks, message: message)
                     }
                 }
                 .padding(.horizontal, 12)
@@ -129,18 +131,18 @@ struct EjectPanel: View {
     /// called again. A held disk that already ejected on a prior call has
     /// unmounted itself out of `--all`'s next candidate list, so repeating it
     /// only ever revisits what is still stuck.
-    private func trigger(stopDocker: Bool = false) {
+    private func trigger(stopDocker: Bool = false, stopStacks: Bool = false) {
         switch effectiveTarget {
         case .root(let name):
-            Task { await store.closeAllAndEject(root: name, stopDocker: stopDocker) }
+            Task { await store.closeAllAndEject(root: name, stopDocker: stopDocker, stopStacks: stopStacks) }
         case .all:
-            Task { await store.closeAllAndEject(all: true, stopDocker: stopDocker) }
+            Task { await store.closeAllAndEject(all: true, stopDocker: stopDocker, stopStacks: stopStacks) }
         case nil:
             // The button that reaches here is disabled until a choice is
             // made; this only covers a Retry after `doctor` has changed its
             // mind mid-flow, and defers to the CLI's own single-candidate
             // guess rather than doing nothing.
-            Task { await store.closeAllAndEject(stopDocker: stopDocker) }
+            Task { await store.closeAllAndEject(stopDocker: stopDocker, stopStacks: stopStacks) }
         }
     }
 
@@ -481,6 +483,46 @@ struct EjectPanel: View {
         HStack(spacing: 8) {
             actionButton("Try again", role: nil) {
                 trigger()
+            }
+            .disabled(store.isBusy)
+
+            Button("Not now") {
+                store.resetEject()
+                back()
+            }
+            .controlSize(.small)
+        }
+    }
+
+    // MARK: - Stacks still running (STACK_RUNNING)
+
+    /// `down-all` and `eject` leave stacks alone unless told (phase 44), so
+    /// the refusal names them and the stronger call is the user's to make.
+    /// With no removable root `trigger` lands on `down-all`, so one button
+    /// serves both titles.
+    @ViewBuilder
+    private func stacksRunningState(stacks: [String], message: String) -> some View {
+        HStack(alignment: .top, spacing: 6) {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            Text(stacks.isEmpty ? message : "These stacks are still running:")
+                .font(.caption.weight(.medium))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if !stacks.isEmpty {
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(stacks, id: \.self) { stack in
+                    Text(stack).font(.caption.monospaced())
+                }
+            }
+        }
+        Text("Nothing has been stopped yet. Stopping a stack keeps its data.")
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+
+        HStack(spacing: 8) {
+            actionButton(store.anyRootRemovable ? "Stop stacks & eject" : "Stop stacks & close all", role: nil) {
+                trigger(stopStacks: true)
             }
             .disabled(store.isBusy)
 

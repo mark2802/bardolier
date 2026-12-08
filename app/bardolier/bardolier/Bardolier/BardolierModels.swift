@@ -85,6 +85,18 @@ nonisolated struct ProjectState: BardolierToken {
     var isUp: Bool { self != .stopped }
 }
 
+/// `running | stopped | partial` for one hosted compose stack (cli-spec.md §6
+/// Stacks). Partial names its failed services in `failedServices`.
+nonisolated struct StackState: BardolierToken {
+    let rawValue: String
+    static let running = StackState(rawValue: "running")
+    static let stopped = StackState(rawValue: "stopped")
+    static let partial = StackState(rawValue: "partial")
+
+    /// Anything not fully stopped has something for `stack down` to stop.
+    var isUp: Bool { self != .stopped }
+}
+
 /// `rename | copy` — cli-spec.md §6. `rename` on one filesystem (also reported
 /// for the no-op); `copy` when EXDEV forced a staged copy.
 nonisolated struct MoveMode: BardolierToken {
@@ -231,8 +243,35 @@ nonisolated struct BardolierProject: Codable, Hashable, Identifiable, Sendable {
     /// The project's home holds a self-installed Claude Code that can shadow
     /// the image's. Additive (phase 41).
     let staleAgentCopy: Bool?
+    /// Hosted compose stacks, sorted by name. Additive (phase 43): read it
+    /// through `stackList`, which treats an older CLI's silence as none.
+    let stacks: [ProjectStack]?
 
     var id: String { name }
+    var stackList: [ProjectStack] { stacks ?? [] }
+    /// Running or partial stacks: the ones `down --stacks` would stop.
+    var upStacks: [ProjectStack] { stackList.filter { $0.state.isUp } }
+}
+
+/// One hosted stack as `status` reports it (cli-spec.md §7).
+nonisolated struct ProjectStack: Codable, Hashable, Identifiable, Sendable {
+    let name: String
+    let state: StackState
+    let failedServices: [String]
+    /// Shares a network with the dev container (`stack link`).
+    let linked: Bool
+    let ports: [ProjectStackPort]
+
+    var id: String { name }
+}
+
+nonisolated struct ProjectStackPort: Codable, Hashable, Identifiable, Sendable {
+    let service: String
+    let containerPort: Int
+    /// The allocated host port: `localhost:<hostPort>` reaches the service.
+    let hostPort: Int
+
+    var id: String { "\(service):\(containerPort)" }
 }
 
 nonisolated struct ProjectService: Codable, Hashable, Identifiable, Sendable {
@@ -371,6 +410,8 @@ nonisolated struct CloneOutput: Codable, Hashable, Sendable {
     /// Present only when a configured root could not be read while this ran —
     /// ports were allocated against its last known state.
     let degradedRoots: [OfflineRoot]?
+    /// The source's stacks a shape clone left behind. Additive (phase 44).
+    let stacksSkipped: [String]?
 }
 
 /// What `move` did (§8.2) — a project's ports never change, so this
@@ -451,6 +492,8 @@ nonisolated struct DownOutput: Codable, Hashable, Sendable {
     let wasRunning: Bool
     /// Always true: `down` never removes volumes.
     let dataKept: Bool
+    /// `<project>/<stack>` stopped by `--stacks`. Additive (phase 44).
+    let stoppedStacks: [String]?
 }
 
 nonisolated struct DeleteOutput: Codable, Hashable, Sendable {
@@ -601,6 +644,8 @@ nonisolated struct DownAllOutput: Codable, Hashable, Sendable {
     let strayContainers: [String]
     /// False when the daemon was unreachable — a no-op success.
     let dockerAvailable: Bool
+    /// `<project>/<stack>` stopped by `--stacks`. Additive (phase 44).
+    let stoppedStacks: [String]?
 }
 
 nonisolated struct DownAllProject: Codable, Hashable, Identifiable, Sendable {
@@ -624,6 +669,8 @@ nonisolated struct EjectOutput: Codable, Hashable, Sendable {
     let dockerStopped: Bool?
     /// The configured root's name that was ejected. Additive.
     let root: String?
+    /// `<project>/<stack>` stopped by `--stacks`. Additive (phase 44).
+    let stoppedStacks: [String]?
 }
 
 /// A process holding files open on the SSD, as `lsof` reports it.
@@ -642,6 +689,8 @@ nonisolated struct SsdHolder: Codable, Hashable, Identifiable, Sendable {
 nonisolated struct EjectAllOutput: Codable, Hashable, Sendable {
     let stopped: [String]
     let results: [EjectAllResult]
+    /// `<project>/<stack>` stopped by `--stacks`. Additive (phase 44).
+    let stoppedStacks: [String]?
 }
 
 /// One root's outcome within `EjectAllOutput`. Never a thrown failure — a
@@ -657,6 +706,51 @@ nonisolated struct EjectAllResult: Codable, Hashable, Identifiable, Sendable {
     let message: String?
 
     var id: String { root }
+}
+
+// MARK: - stacks (cli-spec.md §6 Stacks)
+
+/// A published stack port as the `stack` commands report it.
+nonisolated struct StackPort: Codable, Hashable, Identifiable, Sendable {
+    let service: String
+    let containerPort: Int
+    let `protocol`: String
+    let hostPort: Int
+
+    var id: String { "\(service):\(containerPort)/\(self.protocol)" }
+}
+
+nonisolated struct StackUpOutput: Codable, Hashable, Sendable {
+    let project: String
+    let stack: String
+    let state: StackState
+    let alreadyRunning: Bool
+    let ports: [StackPort]
+    let derivedPath: String
+}
+
+nonisolated struct StackDownOutput: Codable, Hashable, Sendable {
+    let project: String
+    let stack: String
+    let alreadyStopped: Bool
+}
+
+nonisolated struct StackLinkOutput: Codable, Hashable, Sendable {
+    let project: String
+    let stack: String
+    let linked: Bool
+    /// False when the stack already had the asked-for setting.
+    let changed: Bool
+    let network: String
+}
+
+nonisolated struct StackRemoveOutput: Codable, Hashable, Sendable {
+    let project: String
+    let stack: String
+    let releasedPorts: [Int]
+    let removedImages: [String]
+    /// The stack folder kept for its `volumes/`, now an orphan, or nil.
+    let kept: String?
 }
 
 // MARK: - build / version

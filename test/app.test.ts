@@ -32,7 +32,7 @@ describe('the app renders the eject flow rather than re-deciding it', () => {
     // `trigger()` is the one place the eject call is written (phase 22 adds
     // --all alongside it); the initial button and every Retry call the same
     // helper rather than repeating the CLI call inline.
-    assert.match(panel, /func trigger\(stopDocker: Bool = false\)[\s\S]*?closeAllAndEject\(root: name, stopDocker: stopDocker\)/)
+    assert.match(panel, /func trigger\(stopDocker: Bool = false, stopStacks: Bool = false\)[\s\S]*?closeAllAndEject\(root: name, stopDocker: stopDocker, stopStacks: stopStacks\)/)
     const calls = panel.match(/\btrigger\(\)/g) ?? []
     assert.ok(calls.length >= 2, 'the panel starts the eject and retries it with the same call')
   })
@@ -96,9 +96,9 @@ describe('the app renders the eject flow rather than re-deciding it', () => {
     // The default has to stay "don't", or the menu's ordinary eject would take
     // down every container on the Mac — bardolier's and everyone else's.
     const client = readFileSync(repo(`${APP_DIR}/Bardolier/BardolierClient.swift`), 'utf8')
-    assert.match(client, /func eject\(root: String\? = nil, stopDocker: Bool = false\)/)
+    assert.match(client, /func eject\(root: String\? = nil, stopDocker: Bool = false, stacks: Bool = false\)/)
     assert.match(client, /stopDocker \? \["--stop-docker"\] : \[\]/)
-    assert.match(store, /func closeAllAndEject\(root: String\? = nil, all: Bool = false, stopDocker: Bool = false\)/)
+    assert.match(store, /func closeAllAndEject\(root: String\? = nil, all: Bool = false, stopDocker: Bool = false, stopStacks: Bool = false\)/)
   })
 
   test('the holders are shown by name, from the CLI’s own fields', () => {

@@ -27,6 +27,7 @@ import SwiftUI
 enum MenuPanel: Equatable {
     case root
     case services(project: String)
+    case stacks(project: String)
     case clone(source: String)
     case move(project: String)
     case newProject
@@ -62,6 +63,8 @@ struct MenuBarRootView: View {
                     rootMenu
                 case .services(let project):
                     ServicesPanel(projectName: project) { panel = .root }
+                case .stacks(let project):
+                    StacksPanel(projectName: project) { panel = .root }
                 case .clone(let source):
                     ClonePanel(source: source) { panel = .root }
                 case .move(let project):
@@ -231,6 +234,7 @@ struct MenuBarRootView: View {
                     disabledReason: mutationBlockedReason,
                     toggleExpanded: { toggle(project.name) },
                     openServices: { panel = .services(project: project.name) },
+                    openStacks: { panel = .stacks(project: project.name) },
                     openClone: { panel = .clone(source: project.name) },
                     openMove: { panel = .move(project: project.name) },
                     confirm: request
@@ -315,6 +319,8 @@ struct MenuBarRootView: View {
             return "Ejected — safe to unplug"
         case .ejectedAll(let results, _):
             return results.allSatisfy(\.ejected) ? "Ejected — safe to unplug" : "Eject blocked — some disks still held…"
+        case .stacksRunning(let stacks, _):
+            return stacks.isEmpty ? "Close all — stacks still running…" : "Close all — \(stacks.count) stack\(stacks.count == 1 ? "" : "s") still running…"
         case .working:
             return "Ejecting…"
         case .notApplicable:
@@ -329,7 +335,7 @@ struct MenuBarRootView: View {
 
     private var ejectSymbol: String {
         switch store.ejectPhase {
-        case .blocked, .blockedByDocker: return "exclamationmark.triangle"
+        case .blocked, .blockedByDocker, .stacksRunning: return "exclamationmark.triangle"
         case .ejected: return "eject.circle"
         case .ejectedAll(let results, _): return results.allSatisfy(\.ejected) ? "eject.circle" : "exclamationmark.triangle"
         default: return store.anyRootRemovable ? "eject" : "stop.circle"
@@ -352,6 +358,7 @@ struct ProjectRow: View {
     var disabledReason: String?
     var toggleExpanded: () -> Void
     var openServices: () -> Void
+    var openStacks: () -> Void
     var openClone: () -> Void
     var openMove: () -> Void
     var confirm: (ConfirmationRequest) -> Void
@@ -401,6 +408,18 @@ struct ProjectRow: View {
                         ) {
                             Task { await store.stop(project: project.name) }
                         }
+                        // Plain Stop leaves stacks running (the CLI's default);
+                        // this is the one-click way to stop both.
+                        if !project.upStacks.isEmpty {
+                            MenuTextRow(
+                                title: "Stop with stacks",
+                                systemImage: "stop.circle.fill",
+                                isDisabled: !canMutate,
+                                disabledReason: disabledReason
+                            ) {
+                                Task { await store.stop(project: project.name, stacks: true) }
+                            }
+                        }
                         // Option-held swaps to a root shell — same idiom as
                         // Finder's Option-held Secure Empty Trash. The common
                         // case says nothing about this; it's there for whoever
@@ -429,6 +448,13 @@ struct ProjectRow: View {
 
                     MenuTextRow(title: "Services…", systemImage: "cylinder.split.1x2", isDisabled: store.isBusy) {
                         openServices()
+                    }
+                    // Only for a project that hosts stacks (phase 45); adding
+                    // one is a terminal job (`bardolier stack add`).
+                    if !project.stackList.isEmpty {
+                        MenuTextRow(title: stacksTitle, systemImage: "square.stack.3d.up", isDisabled: store.isBusy) {
+                            openStacks()
+                        }
                     }
                     // Cloning creates; it never touches this project. The panel
                     // itself decides whether the content can travel (§8.1).
@@ -495,6 +521,11 @@ struct ProjectRow: View {
         }
     }
 
+    private var stacksTitle: String {
+        let running = project.upStacks.count
+        return running == 0 ? "Stacks…" : "Stacks… (\(running) running)"
+    }
+
     /// The project's data lives inside its folder, so deleting the
     /// folder destroys it. Without the toggle the CLI refuses PROJECT_HAS_DATA
     /// rather than taking it silently (CLAUDE.md: never destroy data to save a
@@ -503,7 +534,8 @@ struct ProjectRow: View {
         ConfirmationRequest(
             title: "Delete \(project.name)?",
             detail: "Its containers and its whole project folder are removed, and its host ports are released. "
-                + "The folder holds its service data and the container's home, so this destroys them too.",
+                + "The folder holds its service data and the container's home, so this destroys them too."
+                + (project.stackList.isEmpty ? "" : " Its stacks are taken out of Docker and their data goes with the folder."),
             confirmLabel: "Delete",
             toggleLabel: "Also delete its data",
             perform: { purge in

@@ -63,7 +63,7 @@ function parseSwiftStructs(source: string, file: string): SwiftStruct[] {
     const body = source.slice(match.index + match[0].length, end)
     const properties: string[] = []
     for (const line of body.split('\n')) {
-      const property = /^\s{4}(?:let|var)\s+(\w+)\s*:/.exec(line)
+      const property = /^\s{4}(?:let|var)\s+`?(\w+)`?\s*:/.exec(line)
       if (property?.[1] !== undefined && !line.includes('{')) properties.push(property[1])
     }
     structs.push({ name, properties, file })
@@ -138,6 +138,13 @@ const MIRRORS: readonly (readonly [schema: string, path: string, swift: string])
   ['move', '$defs/location', 'MoveLocation'],
   ['up', '', 'UpOutput'],
   ['up', 'properties/services/items', 'UpService'],
+  ['status', '$defs/project/properties/stacks/items', 'ProjectStack'],
+  ['status', '$defs/project/properties/stacks/items/properties/ports/items', 'ProjectStackPort'],
+  ['stack-up', '', 'StackUpOutput'],
+  ['stack-up', '$defs/stack_port', 'StackPort'],
+  ['stack-down', '', 'StackDownOutput'],
+  ['stack-link', '', 'StackLinkOutput'],
+  ['stack-remove', '', 'StackRemoveOutput'],
   ['down', '', 'DownOutput'],
   ['delete', '', 'DeleteOutput'],
   ['service-add', '', 'ServiceAddOutput'],

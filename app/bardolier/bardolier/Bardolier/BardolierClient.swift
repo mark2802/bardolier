@@ -137,8 +137,10 @@ nonisolated struct BardolierClient: Sendable {
         try await run(["up", project] + (openShell ? [] : ["--no-shell"]))
     }
 
-    func down(project: String) async throws -> DownOutput {
-        try await run(["down", project])
+    /// `stacks` also stops the project's running stacks (`down --stacks`);
+    /// without it they keep running, the CLI's default.
+    func down(project: String, stacks: Bool = false) async throws -> DownOutput {
+        try await run(["down", project] + (stacks ? ["--stacks"] : []))
     }
 
     /// Delete a project. Its data lives inside the directory, so a
@@ -185,8 +187,9 @@ nonisolated struct BardolierClient: Sendable {
         try await run(["volumes", "rm", name, "--force"])
     }
 
-    func downAll() async throws -> DownAllOutput {
-        try await run(["down-all"])
+    /// `stacks` is the user's answer to STACK_RUNNING, never a default.
+    func downAll(stacks: Bool = false) async throws -> DownAllOutput {
+        try await run(["down-all"] + (stacks ? ["--stacks"] : []))
     }
 
     /// down-all, holder check, eject. On EJECT_BLOCKED the thrown failure
@@ -199,16 +202,40 @@ nonisolated struct BardolierClient: Sendable {
     /// button the blocked panel offers, never by the app deciding.
     /// `root` names which configured root to eject — required
     /// unless exactly one configured root is a mounted, removable volume.
-    func eject(root: String? = nil, stopDocker: Bool = false) async throws -> EjectOutput {
-        try await run(["eject"] + (root.map { [$0] } ?? []) + (stopDocker ? ["--stop-docker"] : []))
+    ///
+    /// `stacks`, like `stopDocker`, is the user's answer to a refusal
+    /// (STACK_RUNNING), given by pressing the button that says so.
+    func eject(root: String? = nil, stopDocker: Bool = false, stacks: Bool = false) async throws -> EjectOutput {
+        try await run(["eject"] + (root.map { [$0] } ?? []) + (stopDocker ? ["--stop-docker"] : []) + (stacks ? ["--stacks"] : []))
     }
 
     /// Every mounted, removable root, best-effort. Never throws for
     /// a blocked disk — that comes back as one `EjectAllResult` with
     /// `ejected: false` alongside whichever others succeeded; only
     /// `EJECT_NOT_APPLICABLE` (no removable root at all) is a thrown failure.
-    func ejectAll(stopDocker: Bool = false) async throws -> EjectAllOutput {
-        try await run(["eject", "--all"] + (stopDocker ? ["--stop-docker"] : []))
+    func ejectAll(stopDocker: Bool = false, stacks: Bool = false) async throws -> EjectAllOutput {
+        try await run(["eject", "--all"] + (stopDocker ? ["--stop-docker"] : []) + (stacks ? ["--stacks"] : []))
+    }
+
+    // MARK: Stacks (cli-spec.md §6). `add` and `update` stay in the terminal
+    // (phase 45): authoring a stack means reading STACK_INVALID and a diff.
+
+    func stackUp(project: String, stack: String) async throws -> StackUpOutput {
+        try await run(["stack", "up", project, stack])
+    }
+
+    func stackDown(project: String, stack: String) async throws -> StackDownOutput {
+        try await run(["stack", "down", project, stack])
+    }
+
+    /// Refused while the stack or the dev container runs; the app relays that.
+    func stackLink(project: String, stack: String, off: Bool) async throws -> StackLinkOutput {
+        try await run(["stack", "link", project, stack] + (off ? ["--off"] : []))
+    }
+
+    /// CONFIRM WITH THE USER FIRST. `volumes/` is kept as an orphan.
+    func stackRemove(project: String, stack: String) async throws -> StackRemoveOutput {
+        try await run(["stack", "remove", project, stack])
     }
 
     func build(archetype: Archetype? = nil) async throws -> BuildOutput {
