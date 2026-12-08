@@ -45,6 +45,8 @@ export type DownAllOutput = {
    * answer (§6).
    */
   docker_available: boolean
+  /** `<project>/<stack>` stopped by `--stacks`, sorted; empty without it. Additive (phase 44). */
+  stopped_stacks?: string[]
 }
 
 export type EjectOutput = {
@@ -65,6 +67,8 @@ export type EjectOutput = {
   docker_stopped: boolean
   /** The configured root's name that was ejected. Additive. */
   root?: string
+  /** `<project>/<stack>` stopped by `--stacks`, sorted; empty without it. Additive (phase 44). */
+  stopped_stacks?: string[]
 }
 
 /** One root's outcome within `eject --all` — never thrown, so a blocked disk cannot hide a clean one. */
@@ -88,4 +92,6 @@ export type EjectAllOutput = {
   stopped: string[]
   /** One entry per candidate root, in configured order. */
   results: EjectAllResult[]
+  /** `<project>/<stack>` stopped by `--stacks`, sorted; empty without it. Additive (phase 44). */
+  stopped_stacks?: string[]
 }

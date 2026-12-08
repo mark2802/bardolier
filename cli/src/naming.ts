@@ -40,6 +40,14 @@ export function stackComposeProject(project: string, stack: string): string {
   return `${PREFIX}_${project}-${stack}`
 }
 
+/** The network a linked stack shares with the dev container (§6 Stacks); bardolier creates it, both sides declare it external. */
+export function stackLinkNetwork(project: string, stack: string): string {
+  return `${stackComposeProject(project, stack)}_link`
+}
+
+/** On a link network: `<project>/<stack>`, so `teardown` finds every one. */
+export const LINK_LABEL = 'bardolier.stack'
+
 /** `{ project, stack }` back from a Compose project label, or null for anything else. */
 export function parseStackComposeProject(label: string): { project: string; stack: string } | null {
   if (!label.startsWith(`${PREFIX}_`)) return null

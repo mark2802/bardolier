@@ -7,6 +7,11 @@
   "additionalProperties": false,
   "required": ["projects", "stopped", "stray_containers", "docker_available"],
   "properties": {
+    "stopped_stacks": {
+      "type": "array",
+      "description": "`<project>/<stack>` stopped by `--stacks`, sorted; empty without it. Additive (phase 44).",
+      "items": { "type": "string", "pattern": "^[^/]+/[a-z0-9]+$" }
+    },
     "projects": {
       "type": "array",
       "description": "Every discovered project, sorted by name.",

@@ -26,7 +26,7 @@
 
 import type { Context } from '../context.ts'
 import { BardolierError } from '../errors.ts'
-import { composeProject, devContainerName, serviceContainerName } from '../naming.ts'
+import { composeProject, devContainerName, LINK_LABEL, serviceContainerName, stackLinkNetwork } from '../naming.ts'
 import { attachedKeys, CACHE_VOLUME_LABELS, cacheFor, PASSTHROUGH_ENV } from '../compose.ts'
 import { attachedExtraPorts, extraPortNames } from '../extraports.ts'
 import { attachedPackages, derivedImageTag, writeDerivedDockerfile } from '../deps.ts'
@@ -198,6 +198,11 @@ export async function runUp(ctx: Context, request: UpRequest): Promise<UpOutput>
     await validatePorts(ctx, manifest, before.runningServices, before.devRunning)
     const cache = cacheFor(manifest)
     if (cache) await ctx.docker.ensureVolume(cache.volume, CACHE_VOLUME_LABELS)
+    // Declared external on both sides, so whichever of `up`/`stack up` runs first makes it.
+    for (const stack of Object.keys(manifest.stacks ?? {}).sort()) {
+      if (manifest.stacks?.[stack]?.linked !== true) continue
+      await ctx.docker.ensureNetwork(stackLinkNetwork(manifest.name, stack), { [LINK_LABEL]: `${manifest.name}/${stack}` })
+    }
     await ctx.docker.composeUp({
       file: composePath(dir),
       project: composeProject(manifest.name),

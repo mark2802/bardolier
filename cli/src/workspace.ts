@@ -79,6 +79,7 @@ export function orderManifest(manifest: ProjectManifest): Record<string, unknown
       sorted[name] = {
         ...(stack.project_dir === undefined ? {} : { project_dir: stack.project_dir }),
         ports: sortStackPorts(stack.ports).map((p) => ({ service: p.service, container_port: p.container_port, protocol: p.protocol, host_port: p.host_port })),
+        ...(stack.linked === true ? { linked: true } : {}),
       }
     }
     ordered.stacks = sorted

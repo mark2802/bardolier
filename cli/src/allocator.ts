@@ -186,9 +186,12 @@ export async function allocateStackPorts(
   project: string,
   requests: readonly { readonly key: string; readonly base: number }[],
   released: Iterable<number> = [],
+  /** Promised by the same call but not yet written (`clone`). */
+  reserved: Iterable<number> = [],
 ): Promise<Map<string, number>> {
   const taken = new Set(assignedPorts(ctx).keys())
   for (const port of released) taken.delete(port)
+  for (const port of reserved) taken.add(port)
   const assigned = new Map<string, number>()
   for (const request of requests) {
     const port = await allocateOne(ctx, project, request.key, request.base, taken)

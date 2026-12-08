@@ -372,6 +372,8 @@ export type DerivedInput = {
   readonly ports: readonly StackPort[]
   /** Image `VOLUME` paths per service, read after pull/build. */
   readonly imageVolumes: ReadonlyMap<string, readonly string[]>
+  /** The link network every service joins, or null for a stack that is not linked. */
+  readonly link: string | null
 }
 
 export type Derived = {
@@ -435,8 +437,34 @@ export function renderDerived(input: DerivedInput): Derived {
         binds.push(mount.source)
       }
     }
+
+    // A list merges with the owner's networks, so each one is repeated (the
+    // implicit `default` included, which the override would otherwise drop).
+    if (input.link !== null && definition['network_mode'] === undefined) {
+      const own = sortedKeys(definition['networks'])
+      lines.push('    networks:', ...[...(own.length > 0 ? own : ['default']), input.link].map((n) => `      - ${q(n)}`))
+    }
   }
+  if (input.link !== null) lines.push('networks:', `  ${q(input.link)}:`, '    external: true', `    name: ${q(input.link)}`)
   return { text: `${lines.join('\n')}\n`, binds: [...new Set(binds)].sort(), unallocated }
+}
+
+// ── Link clashes ────────────────────────────────────────────────────────────
+
+/**
+ * Compose aliases a service by its name on every network it joins, so on a
+ * link network two services of one name resolve to either. `taken` maps each
+ * name the dev container already resolves to who holds it (`dev`, an attached
+ * service, another linked stack); one problem per stack service among them.
+ */
+export function linkClashes(stack: string, services: readonly string[], taken: ReadonlyMap<string, string>): StackProblem[] {
+  return services
+    .filter((service) => taken.has(service))
+    .map((service) => ({
+      service,
+      problem: `on the link network \`${service}\` would also name ${taken.get(service) ?? ''}`,
+      fix: `rename the service in stack \`${stack}\`, or leave the stack unlinked`,
+    }))
 }
 
 /** The image each service runs: its own `image:`, else Compose's `<project>-<service>` for a built one. */

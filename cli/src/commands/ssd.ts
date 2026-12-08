@@ -47,7 +47,7 @@
  */
 
 import type { Context } from '../context.ts'
-import { refuseRunningStacks } from './stack.ts'
+import { refuseRunningStacks, stopStacks } from './stack.ts'
 import type { RootConfig } from '../config.ts'
 import { BardolierError } from '../errors.ts'
 import { isActionableHolder, isRuntimeHolder } from '../device.ts'
@@ -69,9 +69,14 @@ function knownContainers(ctx: Context): Set<string> {
   return names
 }
 
-export async function runDownAll(ctx: Context): Promise<DownAllOutput> {
-  // Until phase 44 `down-all` stops no stack, so it must not claim to have stopped everything.
-  await refuseRunningStacks(ctx, 'stop everything')
+export type DownAllOptions = {
+  /** Stop running stacks too; without it a running stack refuses (`STACK_RUNNING`), naming each. */
+  readonly stacks?: boolean
+}
+
+export async function runDownAll(ctx: Context, options: DownAllOptions = {}): Promise<DownAllOutput> {
+  // A stack may hold data its owner keeps running on purpose: stopping it is named, never implied.
+  if (!options.stacks) await refuseRunningStacks(ctx, 'stop everything')
   const discovery = discoverProjects(ctx.config)
   const projects: DownAllProject[] = discovery.projects.map((project) => ({ name: project.name, was_running: false }))
 
@@ -79,8 +84,9 @@ export async function runDownAll(ctx: Context): Promise<DownAllOutput> {
     // Nothing can be running without a daemon, so there is nothing to stop.
     // Reported rather than raised: `eject` needs an answer, and "Docker is
     // down" must not stand between the user and their disk.
-    return { projects, stopped: [], stray_containers: [], docker_available: false }
+    return { projects, stopped: [], stray_containers: [], docker_available: false, stopped_stacks: [] }
   }
+  const stoppedStacks = options.stacks ? await stopStacks(ctx) : []
 
   const running = runningNames(await ctx.docker.runningContainers())
   const stopped: string[] = []
@@ -102,7 +108,7 @@ export async function runDownAll(ctx: Context): Promise<DownAllOutput> {
     .sort()
   for (const name of strays) await ctx.docker.removeContainer(name)
 
-  return { projects, stopped: stopped.sort(), stray_containers: strays, docker_available: true }
+  return { projects, stopped: stopped.sort(), stray_containers: strays, docker_available: true, stopped_stacks: stoppedStacks }
 }
 
 export function renderDownAll(output: DownAllOutput): string[] {
@@ -113,6 +119,7 @@ export function renderDownAll(output: DownAllOutput): string[] {
   }
   if (output.stopped.length === 0) lines.push('Nothing was running.')
   else lines.push(`Stopped ${output.stopped.length} project(s): ${output.stopped.join(', ')}.`)
+  if (output.stopped_stacks && output.stopped_stacks.length > 0) lines.push(`Stopped stacks: ${output.stopped_stacks.join(', ')}.`)
   if (output.stray_containers.length > 0) {
     lines.push(`Removed ${output.stray_containers.length} stray container(s): ${output.stray_containers.join(', ')}.`)
   }
@@ -139,6 +146,8 @@ export type EjectOptions = {
   readonly stopDocker?: boolean
   /** Which configured root to eject. Required when more than one qualifies. */
   readonly root?: string
+  /** `--stacks`, passed to `down-all`. */
+  readonly stacks?: boolean
 }
 
 /** A root that is actually a candidate for `diskutil eject`: mounted, and removable. */
@@ -258,10 +267,18 @@ export async function runEject(ctx: Context, options: EjectOptions = {}): Promis
   // correctly for as long as it stays unplugged.
   reconcileReadableRoots(ctx, discoverProjects(ctx.config))
 
-  const down = await runDownAll(ctx)
+  const down = await runDownAll(ctx, { stacks: options.stacks === true })
   const { dockerStopped } = await ejectMountedVolume(ctx, ssd.volume, options)
 
-  return { volume: ssd.volume, ejected: true, stopped: down.stopped, holders: [], docker_stopped: dockerStopped, root: target.name }
+  return {
+    volume: ssd.volume,
+    ejected: true,
+    stopped: down.stopped,
+    holders: [],
+    docker_stopped: dockerStopped,
+    root: target.name,
+    stopped_stacks: down.stopped_stacks ?? [],
+  }
 }
 
 /**
@@ -285,7 +302,7 @@ export async function runEjectAll(ctx: Context, options: EjectOptions = {}): Pro
   // the single-root `eject` above.
   reconcileReadableRoots(ctx, discoverProjects(ctx.config))
 
-  const down = await runDownAll(ctx)
+  const down = await runDownAll(ctx, { stacks: options.stacks === true })
 
   const results: EjectAllResult[] = []
   for (const { root, volume } of candidates) {
@@ -305,7 +322,7 @@ export async function runEjectAll(ctx: Context, options: EjectOptions = {}): Pro
     }
   }
 
-  return { stopped: down.stopped, results }
+  return { stopped: down.stopped, results, stopped_stacks: down.stopped_stacks ?? [] }
 }
 
 /**

@@ -183,6 +183,14 @@ export type StubDockerOptions = {
   readonly stackStartsAs?: (target: StackTarget) => readonly ComposeContainer[]
   /** The exit `stackUp` reports; default 0. */
   readonly stackUpExit?: number
+  /** References a stack's refreshing `compose pull` replaces (`update`). */
+  readonly stackImages?: (target: StackTarget) => readonly string[]
+  /** References a stack's `--no-cache` build replaces (`update`). */
+  readonly stackBuilds?: (target: StackTarget) => readonly string[]
+  /** Networks present before anything runs, name → labels. */
+  readonly networks?: Readonly<Record<string, Readonly<Record<string, string>>>>
+  /** Network names `removeNetwork` refuses, as Docker does for one with attached containers. */
+  readonly networksInUse?: readonly string[]
 }
 
 /** One recorded mutation. */
@@ -198,8 +206,10 @@ export type DockerCall =
   | { readonly kind: 'removeImage'; readonly repository: string; readonly tag: string }
   | { readonly kind: 'exec'; readonly request: ContainerExec }
   | { readonly kind: 'stopEngine' }
-  | { readonly kind: 'stackPull'; readonly target: StackTarget }
-  | { readonly kind: 'stackBuild'; readonly target: StackTarget }
+  | { readonly kind: 'stackPull'; readonly target: StackTarget; readonly refresh: boolean }
+  | { readonly kind: 'stackBuild'; readonly target: StackTarget; readonly pull: boolean; readonly noCache: boolean }
+  | { readonly kind: 'ensureNetwork'; readonly name: string; readonly labels: Readonly<Record<string, string>> }
+  | { readonly kind: 'removeNetwork'; readonly name: string }
   | { readonly kind: 'stackUp'; readonly target: StackTarget }
   | { readonly kind: 'stackDown'; readonly target: StackTarget; readonly removeLocalImages: boolean }
 
@@ -252,6 +262,7 @@ export function stubDocker(options: StubDockerOptions = {}): StubDocker {
     return labels ? { id: refOrId, created: '2026-10-19T00:00:00Z', labels, tags: [], volumes: [] } : null
   }
   let composeContainers = [...(options.composeContainers ?? [])]
+  const networks = new Map(Object.entries(options.networks ?? {}).map(([name, labels]) => [name, { ...labels }]))
   const execScript =
     options.exec ?? (() => ({ code: 1, stdout: '', stderr: 'stubDocker: no exec script configured' }))
 
@@ -290,13 +301,15 @@ export function stubDocker(options: StubDockerOptions = {}): StubDocker {
     refresh() {},
     stackConfig: async (target, configOptions) =>
       options.stackConfig?.(target, configOptions) ?? { ok: false, message: 'stubDocker: no compose config scripted' },
-    async stackPull(target) {
+    async stackPull(target, pullOptions = {}) {
       requireAvailable(`pull images for ${target.project}`)
-      calls.push({ kind: 'stackPull', target })
+      calls.push({ kind: 'stackPull', target, refresh: pullOptions.refresh === true })
+      if (pullOptions.refresh) for (const ref of options.stackImages?.(target) ?? []) replace(ref)
     },
-    async stackBuild(target) {
+    async stackBuild(target, buildOptions = {}) {
       requireAvailable(`build ${target.project}`)
-      calls.push({ kind: 'stackBuild', target })
+      calls.push({ kind: 'stackBuild', target, pull: buildOptions.pull === true, noCache: buildOptions.noCache === true })
+      if (buildOptions.noCache) for (const ref of options.stackBuilds?.(target) ?? []) replace(ref)
     },
     async stackUp(target) {
       requireAvailable(`start ${target.project}`)
@@ -337,6 +350,28 @@ export function stubDocker(options: StubDockerOptions = {}): StubDocker {
       const [key = '', value = ''] = label.split('=')
       return [...dangling].filter(([, labels]) => labels[key] === value).map(([id]) => id).sort()
     },
+    labelledImages: async (label) => {
+      const [key = '', value] = label.split('=')
+      const match = (labels: Record<string, string>) => key in labels && (value === undefined || labels[key] === value)
+      const tagged = [...imageInfo.values()].filter((info) => match(info.labels)).map((info) => info.id)
+      return [...new Set([...tagged, ...[...dangling].filter(([, labels]) => match(labels)).map(([id]) => id)])].sort()
+    },
+    async ensureNetwork(name, labels) {
+      requireAvailable(`create network ${name}`)
+      if (networks.has(name)) return
+      calls.push({ kind: 'ensureNetwork', name, labels })
+      networks.set(name, { ...labels })
+    },
+    async removeNetwork(name) {
+      if (!networks.has(name)) return true
+      if (options.networksInUse?.includes(name)) return false
+      calls.push({ kind: 'removeNetwork', name })
+      networks.delete(name)
+      return true
+    },
+    networkNames: available
+      ? async (labelKey) => [...networks].filter(([, labels]) => labelKey in labels).map(([name]) => name).sort()
+      : fail,
     async removeImageId(id) {
       if (options.imagesInUse?.includes(id)) return false
       calls.push({ kind: 'removeImageId', id })

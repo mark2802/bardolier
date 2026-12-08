@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bardolier.local/schema/stack-link.schema.json",
+  "title": "bardolier stack link output",
+  "description": "A stack after `bardolier stack link [--off]`; applies at the next `up` and `stack up`. cli-spec.md §6 (Stacks).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "project",
+    "stack",
+    "linked",
+    "changed",
+    "network"
+  ],
+  "properties": {
+    "project": {
+      "type": "string",
+      "minLength": 1
+    },
+    "stack": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+$"
+    },
+    "linked": {
+      "type": "boolean"
+    },
+    "changed": {
+      "type": "boolean",
+      "description": "False when the stack already was in the asked-for state."
+    },
+    "network": {
+      "type": "string",
+      "pattern": "^bardolier_.+_link$"
+    }
+  }
+}

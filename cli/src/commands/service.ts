@@ -34,6 +34,7 @@ import type { ServiceAddOutput, ServiceListOutput, ServiceRemoveOutput } from '.
 import { composePath, observeProject, regenerateCompose, requireProject, writeManifest } from '../workspace.ts'
 import { discoverProjects, type DiscoveredProject } from '../projects.ts'
 import { offlineRoots, renderDegradedRoots } from '../rootindex.ts'
+import { refuseServiceClash } from './stack.ts'
 
 export type ServiceRequest = {
   readonly project: string | undefined
@@ -112,6 +113,7 @@ export async function runServiceAdd(ctx: Context, request: ServiceRequest): Prom
   }
 
   await requireStopped(ctx, project, 'attaching a service')
+  refuseServiceClash(project, key)
 
   const allocated = await allocatePorts(ctx, manifest.name, [{ key, definition }])
   const hostPort = allocated.get(key)

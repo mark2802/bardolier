@@ -153,14 +153,28 @@ export function directorySize(path: string): number {
 }
 
 /**
- * What `delete` would destroy: the bytes under `data/`, `home/` and `stacks/`.
+ * Each stack's `volumes/` — its service data. The rest of a stack folder is the
+ * owner's file and what bardolier derives from it, which they already have.
+ */
+function stackVolumeDirs(dir: string): string[] {
+  try {
+    return readdirSync(join(dir, STACKS_DIR), { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => join(dir, STACKS_DIR, entry.name, 'volumes'))
+  } catch {
+    return []
+  }
+}
+
+/**
+ * What `delete` would destroy: the bytes under `data/`, `home/` and each `stacks/<name>/volumes/`.
  *
  * `work/` is deliberately not counted — a clone is recoverable from its remote,
  * and counting it would make every project look like it held data. These two
  * are the directories nothing else has a copy of.
  */
 export function irreplaceableBytes(dir: string): number {
-  return directorySize(dataDir(dir)) + directorySize(homeDir(dir)) + directorySize(join(dir, STACKS_DIR))
+  return directorySize(dataDir(dir)) + directorySize(homeDir(dir)) + stackVolumeDirs(dir).reduce((sum, path) => sum + directorySize(path), 0)
 }
 
 /** True when any FILE lives under `path`, ignoring those `ignore` accepts (given the file's full path). */
@@ -199,7 +213,7 @@ export function holdsData(dir: string): boolean {
   return (
     containsFile(dataDir(dir), (file) => file === marker) ||
     containsFile(homeDir(dir), (file) => isUntouchedDefault(homeDir(dir), file)) ||
-    // A removed stack's kept `volumes/` (§6 Stacks) is data too.
-    containsFile(join(dir, STACKS_DIR))
+    // A stack's `volumes/`, hosted or kept after `stack remove` (§6 Stacks), is data too.
+    stackVolumeDirs(dir).some((path) => containsFile(path))
   )
 }

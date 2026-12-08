@@ -34,6 +34,8 @@ export type StackSummary = {
   project_dir: string | null
   /** `<project>/stacks/<name>`. */
   dir: string
+  /** On a network the dev container also joins (`stack link`). */
+  linked: boolean
 }
 
 export type StackAddOutput = {
@@ -88,6 +90,17 @@ export type StackRemoveOutput = {
   kept: string | null
 }
 
+export type StackLinkOutput = {
+  project: string
+  stack: string
+  /** The state asked for, now recorded. */
+  linked: boolean
+  /** False when it already was. */
+  changed: boolean
+  /** `bardolier_<project>-<stack>_link`. */
+  network: string
+}
+
 export type StackListOutput = {
   project: string
   stacks: StackSummary[]
@@ -99,4 +112,5 @@ export type StatusStack = {
   state: StackState
   failed_services: string[]
   ports: { service: string; container_port: number; host_port: number }[]
+  linked: boolean
 }

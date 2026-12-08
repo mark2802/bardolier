@@ -20,8 +20,9 @@ and 7 (`compose.yml` is never edited). A project with no linked stack renders by
   `postgres` resolve to either container. While linked, a stack service name may not equal `dev`, an
   attached service key, or a service in another linked stack. `stack link`, `stack update` of a linked
   stack and `service add` refuse a clash with `STACK_INVALID`, naming both sides.
-- The link network is removed by `link --off`, `stack remove`, `delete` and `teardown`. Linking is
-  still not isolation, and unlinked ports stay reachable through `host.docker.internal` (phase 42).
+- The link network is removed by `link --off`, `stack remove`, `delete` and `teardown`. Removing a
+  linked stack needs the dev container stopped (`PROJECT_RUNNING`), since it holds the network. Linking
+  is still not isolation, and unlinked ports stay reachable through `host.docker.internal` (phase 42).
 
 **`--stacks` on stop commands.** Stacks run independently of the dev container.
 - `down <project>` leaves them running. With `--stacks` it also runs `stack down` on each, after
@@ -30,8 +31,8 @@ and 7 (`compose.yml` is never edited). A project with no linked stack renders by
   they stop every running stack first. The output lists `stopped_stacks` either way, empty when none.
 
 **Lifecycle** (each lifts its `PROJECT_HAS_STACKS` refusal):
-- `delete`: a non-empty `stacks/<name>/volumes/` counts as data for `PROJECT_HAS_DATA`, named
-  `stacks/<name>` with its size. `--purge` is still the only way through. Before removing the folder, each
+- `delete`: a non-empty `stacks/<name>/volumes/` counts as data for `PROJECT_HAS_DATA`, as `data/`
+  and `home/` do; the rest of a stack folder does not. `--purge` is still the only way through. Before removing the folder, each
   stack is taken down as `stack remove` does (`--rmi local`, then pulled images no container uses),
   and its link network is removed. Afterwards Docker matches the snapshot taken before the stacks were added.
 - `move`: refused while any of the project's stacks runs (`STACK_RUNNING`), as for the dev
@@ -39,7 +40,7 @@ and 7 (`compose.yml` is never edited). A project with no linked stack renders by
   `stack up`, and the Compose project name does not depend on the root.
 - `clone`: stacks travel only with `--with-content`, because their paths resolve into a `work/` that a
   plain clone does not copy. Then the whole `stacks/` folder is copied byte for byte, every stack
-  port is allocated fresh (§5), `linked` is kept, and `PROJECT_RUNNING` extends to running stacks.
+  port is allocated fresh upward from the source's (§5), `linked` is kept, and `PROJECT_RUNNING` extends to running stacks.
   Without it, the output's `stacks_skipped` names each stack left behind.
 - `teardown`: its `down-all` stops stacks too (teardown already confirms), and every `bardolier.stack`
   network is removed. `--images` also removes images that stack builds tagged. It never touches `volumes/`.
@@ -67,11 +68,12 @@ link network on both sides). No new error codes.
 - One clash fixture per source (`dev`, an attached service, another linked stack).
 - `delete` counting `volumes/` as data.
 - `clone` skipping stacks by default and copying them with fresh ports under `--with-content`.
+- `update` re-pulling a stack's images and rebuilding its `build:` services. The Docker check leaves
+  this out, because `update` also rebuilds the host's base images.
 
 `test/stacks-done-check.sh` (Docker) extends to cover:
 - Link, up both sides: `dev` resolves the stack's service by name. Unlink, up again: it does not.
 - `down --stacks` and `down-all --stacks` stop the stack, and its data survives.
 - `move` between two temp roots, then `stack up`: the same ports, and the data is intact.
-- `update` re-pulls a stack image.
 - `delete --purge` leaves `docker ps -a`, `volume ls`, `network ls` and `image ls` matching the
   snapshot from before `stack add`, apart from pulled images.

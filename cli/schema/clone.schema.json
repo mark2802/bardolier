@@ -7,6 +7,11 @@
   "additionalProperties": false,
   "required": ["project", "manifest_path", "compose_path", "seeded", "services", "source", "with_content", "bytes_copied"],
   "properties": {
+    "stacks_skipped": {
+      "type": "array",
+      "description": "The source's stacks left behind by a shape clone; empty with --with-content. Additive (phase 44).",
+      "items": { "type": "string", "pattern": "^[a-z0-9]+$" }
+    },
     "project": {
       "type": "object",
       "additionalProperties": false,

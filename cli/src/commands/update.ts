@@ -35,9 +35,11 @@ import type {
   UpdatedBase,
   UpdatedDerived,
   UpdatedService,
+  UpdatedStack,
   UpdateOutput,
 } from '../model/update.ts'
 import { buildBaseImage } from './build.ts'
+import { serviceImages, stackTarget } from '../stacks.ts'
 
 async function requireDocker(ctx: Context): Promise<void> {
   if (!(await ctx.docker.available())) {
@@ -138,6 +140,32 @@ export async function runUpdate(ctx: Context): Promise<UpdateOutput> {
     services.push({ image, changed: await replaced(image, before) })
   }
 
+  // 3b. Stacks: each image as the owner's file names it (a moving tag moves, by
+  //     the owner's choice), each `build:` service from scratch. A file Compose
+  //     cannot read is reported and skipped, not fatal to everything after it.
+  const stacks: UpdatedStack[] = []
+  for (const project of discovery.projects) {
+    for (const name of Object.keys(project.manifest.stacks ?? {}).sort()) {
+      const stack = project.manifest.stacks?.[name]
+      if (!stack) continue
+      const target = stackTarget(project.dir, project.name, name, stack, false)
+      const config = await ctx.docker.stackConfig(target, { interpolate: true })
+      if (!config.ok) {
+        stacks.push({ project: project.name, stack: name, images: [], skipped: config.message })
+        continue
+      }
+      const images = [...serviceImages(config.model, target.project).values()]
+      const refs = [...new Set(images.map((image) => image.ref))].sort()
+      const before = new Map<string, string | null>()
+      for (const ref of refs) before.set(ref, (await ctx.docker.inspectImage(ref))?.id ?? null)
+      if (images.some((image) => !image.built)) await ctx.docker.stackPull(target, { refresh: true })
+      if (images.some((image) => image.built)) await ctx.docker.stackBuild(target, { pull: true, noCache: true })
+      const updated: UpdatedService[] = []
+      for (const ref of refs) updated.push({ image: ref, changed: await replaced(ref, before.get(ref) ?? null) })
+      stacks.push({ project: project.name, stack: name, images: updated, skipped: null })
+    }
+  }
+
   // 4. Clean-up. Docker refuses an image a container still uses, which is
   //    exactly the rule: it stays until a later `update` finds it free.
   const removed: string[] = []
@@ -159,6 +187,7 @@ export async function runUpdate(ctx: Context): Promise<UpdateOutput> {
     removed,
     skipped_roots: unreadableRoots(discovery).map((root) => ({ name: root.name, path: root.path })),
     stale_agent_copies: staleAgentCopies(discovery.projects),
+    stacks,
   }
 }
 
@@ -192,6 +221,10 @@ export function renderUpdate(output: UpdateOutput): string[] {
   }
   for (const entry of output.derived) lines.push(`✓ ${entry.tag}  rebuilt  (${entry.packages.join(', ')}; ${entry.projects.join(', ')})`)
   for (const service of output.services) lines.push(`✓ ${service.image}  ${service.changed ? 'updated' : 'already current'}`)
+  for (const stack of output.stacks ?? []) {
+    if (stack.skipped !== null) lines.push(`· stack ${stack.project}/${stack.stack}  skipped: ${stack.skipped}`)
+    else for (const image of stack.images) lines.push(`✓ ${image.image}  ${image.changed ? 'updated' : 'already current'}  (stack ${stack.project}/${stack.stack})`)
+  }
   if (output.removed.length > 0) lines.push(`  removed ${output.removed.length} superseded image(s)`)
   for (const root of output.skipped_roots) {
     lines.push(`  root \`${root.name}\` is not readable; its projects rebuild at their next \`up\``)
@@ -199,7 +232,7 @@ export function renderUpdate(output: UpdateOutput): string[] {
   for (const copy of output.stale_agent_copies) {
     lines.push(`! ${copy.project}: a self-installed Claude Code at ${copy.path} can shadow the image's; delete it to use ${output.claude_code_version}`)
   }
-  lines.push('', 'Running projects keep their current image until `bardolier down` and `up`.')
+  lines.push('', 'Running projects and stacks keep their current image until `down` and `up`.')
   return lines
 }
 

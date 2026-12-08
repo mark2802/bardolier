@@ -98,6 +98,10 @@
             "description": "Folder under work/ that the stack's relative paths resolve against. Absent means the stack folder.",
             "pattern": "^(?!\\.\\.?(/|$))(?!.*/\\.\\.?(/|$))[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$"
           },
+          "linked": {
+            "const": true,
+            "description": "The stack shares a network with the dev container (cli-spec.md §6 Stacks, `stack link`). Absent means separate."
+          },
           "ports": {
             "type": "array",
             "description": "One per published port, sorted; assigned once, stable for life (cli-spec.md §5).",

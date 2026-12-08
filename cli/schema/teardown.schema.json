@@ -7,6 +7,11 @@
   "additionalProperties": false,
   "required": ["confirmed", "stopped", "stray_containers", "docker_available", "config_dir", "config_removed", "unlinked", "images_removed"],
   "properties": {
+    "stopped_stacks": {
+      "type": "array",
+      "description": "`<project>/<stack>` stopped on the way, sorted. Additive (phase 44).",
+      "items": { "type": "string", "pattern": "^[^/]+/[a-z0-9]+$" }
+    },
     "confirmed": {
       "type": "boolean",
       "description": "False when the user declined the confirmation; nothing else in this payload was touched."
@@ -48,7 +53,7 @@
     },
     "images_removed": {
       "type": "array",
-      "description": "Base image tags removed — only when --images was passed. Empty, not omitted, otherwise.",
+      "description": "Base image tags, then stack-built image tags, removed — only when --images was passed. Empty, not omitted, otherwise.",
       "items": { "type": "string", "minLength": 1 }
     }
   }

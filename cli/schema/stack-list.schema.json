@@ -65,7 +65,8 @@
         "failed_services",
         "ports",
         "project_dir",
-        "dir"
+        "dir",
+        "linked"
       ],
       "properties": {
         "name": {
@@ -102,6 +103,10 @@
         "dir": {
           "type": "string",
           "minLength": 1
+        },
+        "linked": {
+          "type": "boolean",
+          "description": "Shares a network with the dev container (`stack link`). Additive (phase 44)."
         }
       }
     }

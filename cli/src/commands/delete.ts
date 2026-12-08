@@ -33,7 +33,7 @@ import { findRoot } from '../projects.ts'
 import { removeFromRootIndex } from '../rootindex.ts'
 import { requireProject } from '../workspace.ts'
 import { runDown } from './down.ts'
-import { refuseStacks } from './stack.ts'
+import { removeStackResources } from './stack.ts'
 
 export type DeleteRequest = {
   readonly name: string | undefined
@@ -46,7 +46,8 @@ export type DeleteRequest = {
 function assignedPorts(manifest: ProjectManifest): number[] {
   const servicePorts = attachedKeys(manifest).map((key) => manifest.services?.[key]?.host_port)
   const extraPorts = extraPortNames(manifest).map((name) => manifest.extra_ports?.[name]?.host_port)
-  return [...servicePorts, ...extraPorts]
+  const stackPorts = Object.values(manifest.stacks ?? {}).flatMap((stack) => stack.ports.map((p) => p.host_port))
+  return [...servicePorts, ...extraPorts, ...stackPorts]
     .filter((port): port is number => typeof port === 'number')
     .sort((a, b) => a - b)
 }
@@ -54,7 +55,6 @@ function assignedPorts(manifest: ProjectManifest): number[] {
 export async function runDelete(ctx: Context, request: DeleteRequest): Promise<DeleteOutput> {
   const project = requireProject(ctx, request.name)
   const { manifest, dir } = project
-  refuseStacks([manifest], `delete \`${manifest.name}\``)
 
   // Before the prompt, and before anything is stopped: a refusal must leave the
   // project exactly as it found it.
@@ -62,7 +62,7 @@ export async function runDelete(ctx: Context, request: DeleteRequest): Promise<D
     const bytes = irreplaceableBytes(dir)
     throw new BardolierError(
       'PROJECT_HAS_DATA',
-      `\`${manifest.name}\` holds ${formatBytes(bytes)} under ${dataDir(dir)}, ${homeDir(dir)} or ${join(dir, STACKS_DIR)}, and deleting the project removes them with it. Pass --purge to destroy them, or move what you want to keep out first.`,
+      `\`${manifest.name}\` holds ${formatBytes(bytes)} under ${dataDir(dir)}, ${homeDir(dir)} or ${join(dir, STACKS_DIR)}/*/volumes, and deleting the project removes them with it. Pass --purge to destroy them, or move what you want to keep out first.`,
       { project: manifest.name, dir, bytes },
     )
   }
@@ -96,6 +96,11 @@ export async function runDelete(ctx: Context, request: DeleteRequest): Promise<D
 
   // No handoff: the directory it would be written into is removed below (§12).
   await runDown(ctx, manifest.name, { noHandoff: true })
+  // Each stack as `stack remove` takes it out of Docker; the folder below takes its files.
+  for (const name of Object.keys(manifest.stacks ?? {}).sort()) {
+    const stack = manifest.stacks?.[name]
+    if (stack) await removeStackResources(ctx, project, name, stack)
+  }
 
   rmSync(dir, { recursive: true, force: true })
 

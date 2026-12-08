@@ -41,6 +41,7 @@ export const SCHEMA_NAMES = [
   'stack-down',
   'stack-remove',
   'stack-list',
+  'stack-link',
   'deps-add',
   'deps-remove',
   'deps-list',

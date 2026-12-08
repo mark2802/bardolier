@@ -11,12 +11,14 @@ import type { Context } from '../context.ts'
 import { BardolierError } from '../errors.ts'
 import { allocateStackPorts } from '../allocator.ts'
 import { directorySize, workDir } from '../layout.ts'
-import { parseStackComposeProject, stackComposeProject } from '../naming.ts'
+import { attachedKeys, DEV_SERVICE } from '../compose.ts'
+import { LINK_LABEL, parseStackComposeProject, stackComposeProject, stackLinkNetwork } from '../naming.ts'
 import { discoverProjects, findRoot, probeRoot, type DiscoveredProject } from '../projects.ts'
 import { offlineRoots, renderDegradedRoots } from '../rootindex.ts'
 import { sortStackPorts } from '../stackports.ts'
 import {
   declaredServices,
+  linkClashes,
   portPlan,
   rawProblems,
   renderDerived,
@@ -37,6 +39,7 @@ import type { ProjectManifest, ProjectStack, StackPort } from '../model/project.
 import type {
   StackAddOutput,
   StackDownOutput,
+  StackLinkOutput,
   StackListOutput,
   StackPortRow,
   StackProblem,
@@ -46,7 +49,7 @@ import type {
   StackUpOutput,
   StatusStack,
 } from '../model/stack.ts'
-import { requireProject, writeManifest } from '../workspace.ts'
+import { observeProject, regenerateCompose, requireProject, writeManifest } from '../workspace.ts'
 
 // ── Shared ───────────────────────────────────────────────────────────────────
 
@@ -108,7 +111,54 @@ function persistStacks(ctx: Context, project: DiscoveredProject, stacks: Record<
   const next: ProjectManifest = { ...project.manifest, stacks }
   if (Object.keys(stacks).length === 0) delete next.stacks
   writeManifest(ctx, project.dir, next)
+  // The dev container's side of a link lives in the project's compose file (§9).
+  const linked = (m: ProjectManifest) => Object.keys(m.stacks ?? {}).filter((n) => m.stacks?.[n]?.linked === true).sort().join()
+  if (linked(next) !== linked(project.manifest)) {
+    regenerateCompose(project.dir, next, attachedKeys(next).length > 0 ? ctx.catalogue().catalogue : null)
+  }
   return next
+}
+
+/**
+ * Every name the dev container resolves on its networks, and who holds it:
+ * itself, each attached service, and each linked stack's services bar `except`'s.
+ */
+export function takenNames(projectDir: string, manifest: ProjectManifest, except: string | null): Map<string, string> {
+  const taken = new Map<string, string>([[DEV_SERVICE, 'the dev container']])
+  for (const key of attachedKeys(manifest)) taken.set(key, `attached service \`${key}\``)
+  for (const name of Object.keys(manifest.stacks ?? {}).sort()) {
+    if (name === except || manifest.stacks?.[name]?.linked !== true) continue
+    for (const service of storedServices(projectDir, name)) if (!taken.has(service)) taken.set(service, `stack \`${name}\``)
+  }
+  return taken
+}
+
+/** `service add`: a new attached key must not share a name with a linked stack's service. */
+export function refuseServiceClash(project: DiscoveredProject, key: string): void {
+  const holder = takenNames(project.dir, project.manifest, null).get(key)
+  if (holder === undefined || !holder.startsWith('stack ')) return
+  throw new BardolierError(
+    'STACK_INVALID',
+    `\`${key}\` would share a name with \`${key}\` in linked ${holder} of \`${project.name}\` on the link network. Unlink the stack first (\`bardolier stack link ${project.name} <stack> --off\`).`,
+    { project: project.name, problems: [{ service: key, problem: `also named by ${holder}`, fix: 'unlink the stack, or rename its service' }] },
+  )
+}
+
+async function requireStackStopped(ctx: Context, project: DiscoveredProject, name: string): Promise<void> {
+  if (!(await observe(ctx, project, name)).running) return
+  throw new BardolierError('STACK_RUNNING', `Stack \`${name}\` in \`${project.name}\` is running; stop it with \`bardolier stack down\` first.`, {
+    stacks: [`${project.name}/${name}`],
+  })
+}
+
+async function requireDevStopped(ctx: Context, project: DiscoveredProject, action: string): Promise<void> {
+  const observed = await observeProject(ctx, project.manifest)
+  if (observed.state === 'stopped') return
+  throw new BardolierError(
+    'PROJECT_RUNNING',
+    `\`${project.name}\` is ${observed.state}; ${action} needs it stopped. Run \`bardolier down ${project.name}\` first.`,
+    { project: project.name, state: observed.state },
+  )
 }
 
 /** Validate an owner's file the way `add`/`update` do: the raw YAML, then Compose's `--no-interpolate` model. */
@@ -177,6 +227,7 @@ export async function stackSummaries(ctx: Context, project: DiscoveredProject): 
       ports: rows(stack.ports),
       project_dir: stack.project_dir ?? null,
       dir: stackDir(project.dir, name),
+      linked: stack.linked === true,
     })
   }
   return summaries
@@ -189,38 +240,76 @@ export async function statusStacks(ctx: Context, project: DiscoveredProject): Pr
     state: s.state,
     failed_services: s.failed_services,
     ports: s.ports.map((p) => ({ service: p.service, container_port: p.container_port, host_port: p.host_port })),
+    linked: s.linked,
   }))
 }
 
-// ── Guards until phase 44 ────────────────────────────────────────────────────
+// ── Lifecycle helpers ────────────────────────────────────────────────────────
 
-/** `delete`, `move`, `clone`, `teardown`: none yet knows what to do with a stack. */
-export function refuseStacks(manifests: readonly ProjectManifest[], verb: string): void {
-  const holding = manifests.filter((m) => Object.keys(m.stacks ?? {}).length > 0)
-  if (holding.length === 0) return
-  const named = holding.map((m) => `${m.name} (${Object.keys(m.stacks ?? {}).sort().join(', ')})`).join('; ')
+/** `<project>/<stack>` for every stack with a running container, sorted; `only` limits it to one project. */
+export async function runningStacks(ctx: Context, only?: string): Promise<string[]> {
+  if (!(await ctx.docker.available())) return []
+  const running = new Set<string>()
+  for (const container of await ctx.docker.composeContainers()) {
+    if (container.state !== 'running') continue
+    const parsed = parseStackComposeProject(container.project)
+    if (parsed && (only === undefined || parsed.project === only)) running.add(`${parsed.project}/${parsed.stack}`)
+  }
+  return [...running].sort()
+}
+
+/** `move`, `clone --with-content`, and `down-all`/`eject` without `--stacks`. */
+export async function refuseRunningStacks(ctx: Context, verb: string, only?: string): Promise<void> {
+  const stacks = await runningStacks(ctx, only)
+  if (stacks.length === 0) return
+  const hint = only === undefined ? ', or pass `--stacks`' : ''
   throw new BardolierError(
-    'PROJECT_HAS_STACKS',
-    `Cannot ${verb} while a project hosts stacks: ${named}. Remove them with \`bardolier stack remove\` first.`,
-    { projects: holding.map((m) => m.name) },
+    'STACK_RUNNING',
+    `Cannot ${verb} while stacks run: ${stacks.join(', ')}. Stop each with \`bardolier stack down <project> <stack>\`${hint}.`,
+    { stacks },
   )
 }
 
-/** `down-all`, `eject`: refuse while any stack has a running container, naming each `<project>/<stack>`. */
-export async function refuseRunningStacks(ctx: Context, verb: string): Promise<void> {
-  if (!(await ctx.docker.available())) return
-  const running = new Set<string>()
-  for (const container of await ctx.docker.runningContainers()) {
-    const parsed = parseStackComposeProject(container.labels['com.docker.compose.project'] ?? '')
-    if (parsed) running.add(`${parsed.project}/${parsed.stack}`)
+/**
+ * `--stacks` on `down`, `down-all`, `eject`: `stack down` each running stack,
+ * data and images kept. A stack whose project no manifest names is left alone:
+ * there is no file to take it down with.
+ */
+export async function stopStacks(ctx: Context, only?: string): Promise<string[]> {
+  const stopped: string[] = []
+  const projects = discoverProjects(ctx.config).projects
+  for (const entry of await runningStacks(ctx, only)) {
+    const [projectName = '', name = ''] = entry.split('/')
+    const project = projects.find((p) => p.name === projectName)
+    const stack = project?.manifest.stacks?.[name]
+    if (!project || !stack) continue
+    await ctx.docker.stackDown(stackTarget(project.dir, project.name, name, stack, false), { removeLocalImages: false })
+    stopped.push(entry)
   }
-  if (running.size === 0) return
-  const stacks = [...running].sort()
-  throw new BardolierError(
-    'STACK_RUNNING',
-    `Cannot ${verb} while stacks run: ${stacks.join(', ')}. Stop each with \`bardolier stack down <project> <stack>\`.`,
-    { stacks },
-  )
+  return stopped
+}
+
+/**
+ * What `stack remove` and `delete` take out of Docker: the containers and
+ * built images (`--rmi local`), pulled images no container uses, and the link
+ * network. Returns the pulled images Docker agreed to remove.
+ */
+export async function removeStackResources(ctx: Context, project: DiscoveredProject, name: string, stack: ProjectStack): Promise<string[]> {
+  const target = stackTarget(project.dir, project.name, name, stack, false)
+  // Images by reference, read before the file goes; a file Compose rejects simply removes none.
+  const config = await ctx.docker.stackConfig(target, { interpolate: true })
+  const named = config.ok ? [...serviceImages(config.model, target.project)].filter(([service, image]) => image.ref !== `${target.project}-${service}`) : []
+  const pulled = [...new Set(named.map(([, image]) => image.ref))].sort()
+
+  // Built images go with `--rmi local`; pulled ones by the `update` rule — Docker refuses one a container still uses.
+  await ctx.docker.stackDown(target, { removeLocalImages: true })
+  const removed: string[] = []
+  for (const ref of pulled) {
+    if ((await ctx.docker.inspectImage(ref)) === null) continue
+    if (await ctx.docker.removeImageId(ref)) removed.push(ref)
+  }
+  if (stack.linked === true) await ctx.docker.removeNetwork(stackLinkNetwork(project.name, name))
+  return removed
 }
 
 // ── add ──────────────────────────────────────────────────────────────────────
@@ -311,13 +400,13 @@ export async function runStackUpdate(ctx: Context, request: StackUpdateRequest):
   const envFile = request.envFile === undefined ? null : requireFile(request.envFile, '--env-file')
   const dir = stackDir(project.dir, name)
 
-  if ((await observe(ctx, project, name)).running) {
-    throw new BardolierError('STACK_RUNNING', `Stack \`${name}\` in \`${project.name}\` is running; stop it with \`bardolier stack down\` first.`, {
-      stacks: [`${project.name}/${name}`],
-    })
-  }
+  await requireStackStopped(ctx, project, name)
 
   const validation = await validateFile(ctx, project, name, stack, file, envFile ?? join(dir, STACK_ENV))
+  if (stack.linked === true) {
+    const clashes = linkClashes(name, declaredServices(readFileSync(file, 'utf8')), takenNames(project.dir, project.manifest, name))
+    if (clashes.length > 0) throw invalid(project.name, name, clashes)
+  }
   const plan = portPlan(stack.ports, validation.ports)
   const diff = (() => {
     let before = ''
@@ -420,7 +509,8 @@ export async function runStackUp(ctx: Context, request: StackRequest): Promise<S
     }
   }
 
-  const derived = renderDerived({ model: config.model, dir, ports: stack.ports, imageVolumes })
+  const link = stack.linked === true ? stackLinkNetwork(project.name, name) : null
+  const derived = renderDerived({ model: config.model, dir, ports: stack.ports, imageVolumes, link })
   if (derived.unallocated.length > 0) {
     throw invalid(
       project.name,
@@ -440,6 +530,7 @@ export async function runStackUp(ctx: Context, request: StackRequest): Promise<S
   }
   if (current !== derived.text) writeFileSync(derivedPath, derived.text)
   for (const bind of derived.binds) mkdirSync(bind, { recursive: true })
+  if (link !== null) await ctx.docker.ensureNetwork(link, { [LINK_LABEL]: `${project.name}/${name}` })
 
   const result = await ctx.docker.stackUp(stackTarget(project.dir, project.name, name, stack, true))
   const after = await observe(ctx, project, name)
@@ -491,19 +582,9 @@ export async function runStackRemove(ctx: Context, request: StackRequest): Promi
   const dir = stackDir(project.dir, name)
   if (!(await ctx.docker.available())) throw new BardolierError('DOCKER_UNAVAILABLE', 'Docker is not running.')
 
-  const target = stackTarget(project.dir, project.name, name, stack, false)
-  // Images by reference, read before the file goes; a file Compose rejects simply removes none.
-  const config = await ctx.docker.stackConfig(target, { interpolate: true })
-  const named = config.ok ? [...serviceImages(config.model, target.project)].filter(([service, image]) => image.ref !== `${target.project}-${service}`) : []
-  const pulled = [...new Set(named.map(([, image]) => image.ref))].sort()
-
-  // Built images go with `--rmi local`; pulled ones by the `update` rule — Docker refuses one a container still uses.
-  await ctx.docker.stackDown(target, { removeLocalImages: true })
-  const removed: string[] = []
-  for (const ref of pulled) {
-    if ((await ctx.docker.inspectImage(ref)) === null) continue
-    if (await ctx.docker.removeImageId(ref)) removed.push(ref)
-  }
+  // A running dev container holds the link network, which would outlive the stack.
+  if (stack.linked === true) await requireDevStopped(ctx, project, `removing linked stack \`${name}\``)
+  const removed = await removeStackResources(ctx, project, name, stack)
 
   for (const file of [STACK_COMPOSE, STACK_ENV, STACK_DERIVED]) rmSync(join(dir, file), { force: true })
   const keep = existsSync(join(dir, STACK_VOLUMES)) && directorySize(join(dir, STACK_VOLUMES)) > 0
@@ -528,6 +609,44 @@ export function renderStackRemove(output: StackRemoveOutput): string[] {
   if (output.removed_images.length > 0) lines.push(`  removed images: ${output.removed_images.join(', ')}`)
   if (output.kept) lines.push(`  kept its data: ${output.kept} — \`bardolier volumes orphaned\` lists it`)
   return lines
+}
+
+// ── link ─────────────────────────────────────────────────────────────────────
+
+export type StackLinkRequest = StackRequest & { readonly off: boolean }
+
+export async function runStackLink(ctx: Context, request: StackLinkRequest): Promise<StackLinkOutput> {
+  const project = requireProject(ctx, request.project)
+  const name = requireStackName(request.name, 'stack link <project> <name> [--off]')
+  const stack = requireStack(project, name)
+  const network = stackLinkNetwork(project.name, name)
+  const linked = !request.off
+  const base = { project: project.name, stack: name, linked, network }
+  if ((stack.linked === true) === linked) return { ...base, changed: false }
+
+  // Both sides take the change at their next `up`; a running one would be left half-linked.
+  await requireStackStopped(ctx, project, name)
+  await requireDevStopped(ctx, project, request.off ? 'unlinking a stack' : 'linking a stack')
+  if (linked) {
+    const clashes = linkClashes(name, storedServices(project.dir, name), takenNames(project.dir, project.manifest, name))
+    if (clashes.length > 0) throw invalid(project.name, name, clashes)
+  }
+
+  const next: ProjectStack = { ...stack }
+  if (linked) next.linked = true
+  else delete next.linked
+  persistStacks(ctx, project, { ...(project.manifest.stacks ?? {}), [name]: next })
+  if (!linked && (await ctx.docker.available())) await ctx.docker.removeNetwork(network)
+  return { ...base, changed: true }
+}
+
+export function renderStackLink(output: StackLinkOutput): string[] {
+  const state = output.linked ? `shares ${output.network} with the dev container` : 'has its own network'
+  if (!output.changed) return [`Stack \`${output.stack}\` in ${output.project} already ${state}.`]
+  return [
+    `Stack \`${output.stack}\` in ${output.project} now ${state}; it applies at the next \`up\` and \`stack up\`.`,
+    ...(output.linked ? ['  Not isolation either way: published ports stay reachable from the dev container.'] : []),
+  ]
 }
 
 // ── list ─────────────────────────────────────────────────────────────────────
