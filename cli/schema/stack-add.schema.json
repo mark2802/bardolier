@@ -1,0 +1,125 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bardolier.local/schema/stack-add.schema.json",
+  "title": "bardolier stack add output",
+  "description": "What `bardolier stack add` stored and allocated. cli-spec.md §6 (Stacks), §5.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "project",
+    "stack",
+    "dir",
+    "compose_project",
+    "project_dir",
+    "ports",
+    "work_reads"
+  ],
+  "properties": {
+    "project": {
+      "type": "string",
+      "minLength": 1
+    },
+    "stack": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+$"
+    },
+    "dir": {
+      "type": "string",
+      "minLength": 1
+    },
+    "compose_project": {
+      "type": "string",
+      "minLength": 1
+    },
+    "project_dir": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "ports": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/stack_port"
+      }
+    },
+    "work_reads": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Paths the stack resolves inside work/: the agent can write to them."
+    },
+    "degraded_roots": {
+      "type": "array",
+      "description": "Present only when a configured root could not be read while this ran — allocation used its last known state instead of refusing.",
+      "items": {
+        "$ref": "#/$defs/offline_root"
+      }
+    }
+  },
+  "$defs": {
+    "stack_port": {
+      "type": "object",
+      "description": "One published stack port: allocated once from the owner's number, stable for life (cli-spec.md §5).",
+      "additionalProperties": false,
+      "required": [
+        "service",
+        "container_port",
+        "protocol",
+        "host_port"
+      ],
+      "properties": {
+        "service": {
+          "type": "string",
+          "minLength": 1
+        },
+        "container_port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "protocol": {
+          "type": "string",
+          "enum": [
+            "tcp",
+            "udp"
+          ]
+        },
+        "host_port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        }
+      }
+    },
+    "offline_root": {
+      "type": "object",
+      "description": "One unreadable root and how stale bardolier's last look at it is. This block is duplicated verbatim in new/clone/service-add/port-add; test/contracts.test.ts asserts the copies stay identical.",
+      "additionalProperties": false,
+      "required": [
+        "root",
+        "path",
+        "last_indexed"
+      ],
+      "properties": {
+        "root": {
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "last_indexed": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        }
+      }
+    }
+  }
+}

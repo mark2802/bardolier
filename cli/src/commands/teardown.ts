@@ -22,6 +22,8 @@ import { BASE_IMAGES } from '../model/archetype.ts'
 import type { TeardownOutput } from '../model/teardown.ts'
 import { conventionalBinDirectories, runUninstall } from '../install.ts'
 import { runDownAll } from './ssd.ts'
+import { refuseStacks } from './stack.ts'
+import { discoverProjects } from '../projects.ts'
 
 export type TeardownRequest = {
   readonly images: boolean
@@ -54,6 +56,7 @@ export async function runTeardown(
   request: TeardownRequest,
   binDirs: readonly string[] = conventionalBinDirectories(),
 ): Promise<TeardownOutput> {
+  refuseStacks(discoverProjects(ctx.config).projects.map((p) => p.manifest), 'tear down')
   if (!request.force) {
     if (request.json) {
       throw new BardolierError(

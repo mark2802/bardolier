@@ -47,6 +47,7 @@
  */
 
 import type { Context } from '../context.ts'
+import { refuseRunningStacks } from './stack.ts'
 import type { RootConfig } from '../config.ts'
 import { BardolierError } from '../errors.ts'
 import { isActionableHolder, isRuntimeHolder } from '../device.ts'
@@ -69,6 +70,8 @@ function knownContainers(ctx: Context): Set<string> {
 }
 
 export async function runDownAll(ctx: Context): Promise<DownAllOutput> {
+  // Until phase 44 `down-all` stops no stack, so it must not claim to have stopped everything.
+  await refuseRunningStacks(ctx, 'stop everything')
   const discovery = discoverProjects(ctx.config)
   const projects: DownAllProject[] = discovery.projects.map((project) => ({ name: project.name, was_running: false }))
 

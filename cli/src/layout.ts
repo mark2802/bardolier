@@ -25,6 +25,8 @@ export const WORK_DIR = 'work'
 export const DATA_DIR = 'data'
 export const LOCAL_DIR = 'local'
 export const HOME_DIR = 'home'
+/** Hosted compose stacks (§6 Stacks): never mounted into the dev container. */
+export const STACKS_DIR = 'stacks'
 
 /** The four, in the order `new` reports them. */
 export const PROJECT_DIRS = [WORK_DIR, DATA_DIR, LOCAL_DIR, HOME_DIR] as const
@@ -151,14 +153,14 @@ export function directorySize(path: string): number {
 }
 
 /**
- * What `delete` would destroy: the bytes under `data/` and `home/`.
+ * What `delete` would destroy: the bytes under `data/`, `home/` and `stacks/`.
  *
  * `work/` is deliberately not counted — a clone is recoverable from its remote,
  * and counting it would make every project look like it held data. These two
  * are the directories nothing else has a copy of.
  */
 export function irreplaceableBytes(dir: string): number {
-  return directorySize(dataDir(dir)) + directorySize(homeDir(dir))
+  return directorySize(dataDir(dir)) + directorySize(homeDir(dir)) + directorySize(join(dir, STACKS_DIR))
 }
 
 /** True when any FILE lives under `path`, ignoring those `ignore` accepts (given the file's full path). */
@@ -194,5 +196,10 @@ function containsFile(path: string, ignore?: (file: string) => boolean): boolean
  */
 export function holdsData(dir: string): boolean {
   const marker = join(dataDir(dir), NEVER_INDEX)
-  return containsFile(dataDir(dir), (file) => file === marker) || containsFile(homeDir(dir), (file) => isUntouchedDefault(homeDir(dir), file))
+  return (
+    containsFile(dataDir(dir), (file) => file === marker) ||
+    containsFile(homeDir(dir), (file) => isUntouchedDefault(homeDir(dir), file)) ||
+    // A removed stack's kept `volumes/` (§6 Stacks) is data too.
+    containsFile(join(dir, STACKS_DIR))
+  )
 }

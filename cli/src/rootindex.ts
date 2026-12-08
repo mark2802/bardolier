@@ -36,6 +36,7 @@ import type { Context } from './context.ts'
 import { attachedKeys } from './compose.ts'
 import { extraPortNames } from './extraports.ts'
 import { DEV_SERVER_KEY } from './portkeys.ts'
+import { manifestStackPorts, stackPortHolder } from './stackports.ts'
 import { unreadableRoots, type Discovery, type DiscoveredProject } from './projects.ts'
 import { validate } from './schema.ts'
 import type { ProjectManifest } from './model/project.ts'
@@ -64,6 +65,7 @@ export function projectionFromManifest(manifest: ProjectManifest): RootIndexProj
     const port = manifest.extra_ports?.[name]?.host_port
     if (typeof port === 'number') ports.push({ service: name, host_port: port })
   }
+  for (const { stack, port } of manifestStackPorts(manifest)) ports.push({ service: stackPortHolder(stack, port), host_port: port.host_port })
   return { name: manifest.name, archetype: manifest.archetype, base_image: manifest.base_image, ports }
 }
 

@@ -26,6 +26,7 @@ import { homeDir, workDir } from '../layout.ts'
 import { staleAgentCopy } from '../agent-settings.ts'
 import { selectedImage } from '../deps.ts'
 import type { Docker } from '../docker.ts'
+import { statusStacks } from './stack.ts'
 import type { Status, StatusProject, StatusService } from '../model/status.ts'
 import type { ServiceCatalogue } from '../model/catalogue.ts'
 
@@ -137,14 +138,15 @@ export async function collectStatus(ctx: Context, projectName?: string | null): 
     })),
     docker: { available: dockerAvailable },
     projects: await Promise.all(
-      selected.map(async (project) =>
-        buildProject(
+      selected.map(async (project) => ({
+        ...buildProject(
           project,
           running,
           catalogue,
           running.has(devContainerName(project.name)) && (await updatePending(ctx.docker, project)),
         ),
-      ),
+        stacks: await statusStacks(ctx, project),
+      })),
     ),
     orphaned_volumes: await orphanedVolumes(ctx, discovery.mounted, dockerAvailable),
   }
@@ -195,6 +197,11 @@ export function renderStatus(status: Status): string[] {
     for (const port of project.extra_ports ?? []) lines.push(`  ${port.name}:   ${port.url}`)
     if (project.update_pending) lines.push('  update pending: `down` then `up` to start on the refreshed image')
     if (project.stale_agent_copy) lines.push('  ! a self-installed Claude Code in home/.local/bin can shadow the image\'s')
+    for (const stack of project.stacks ?? []) {
+      const failed = stack.failed_services.length > 0 ? ` (failed: ${stack.failed_services.join(', ')})` : ''
+      const ports = stack.ports.map((p) => `${p.service} :${p.host_port}`).join(', ')
+      lines.push(`  stack ${stack.name}: ${stack.state}${failed}${ports ? `  ${ports}` : ''}`)
+    }
     if (project.services.length === 0) {
       lines.push('  services: none')
     } else {

@@ -27,6 +27,8 @@ import type { Context, ContextOptions } from '../cli/src/context.ts'
 import { createContext } from '../cli/src/context.ts'
 import type {
   BuildRequest,
+  ComposeConfigResult,
+  ComposeContainer,
   ComposeTarget,
   ContainerExec,
   Docker,
@@ -34,6 +36,7 @@ import type {
   DockerImage,
   DockerVolume,
   ExecResult,
+  StackTarget,
 } from '../cli/src/docker.ts'
 import type { Holder, SsdDevice } from '../cli/src/device.ts'
 import type { ProjectManifest } from '../cli/src/model/project.ts'
@@ -163,13 +166,23 @@ export type StubDockerOptions = {
    * modelling a rebuild that produced a new image; the old ID turns dangling
    * unless another listed reference shares it (a second tag).
    */
-  readonly imageInfo?: Readonly<Record<string, { readonly id?: string; readonly created?: string; readonly labels?: Record<string, string> }>>
+  readonly imageInfo?: Readonly<
+    Record<string, { readonly id?: string; readonly created?: string; readonly labels?: Record<string, string>; readonly volumes?: readonly string[] }>
+  >
   /** Container name → the image ID it was created from. */
   readonly containerImages?: Readonly<Record<string, string>>
   /** Untagged image IDs carrying the managed label, before anything runs. */
   readonly dangling?: readonly string[]
   /** Image IDs `removeImageId` refuses, as Docker does for one a container uses. */
   readonly imagesInUse?: readonly string[]
+  /** What `compose config` answers for a stack; the default is a failure, so an unscripted stack test says so. */
+  readonly stackConfig?: (target: StackTarget, options: { readonly interpolate: boolean }) => ComposeConfigResult
+  /** Containers with Compose labels before anything runs (`ps -a`). */
+  readonly composeContainers?: readonly ComposeContainer[]
+  /** The containers a stack's `compose up` leaves behind; default: none. */
+  readonly stackStartsAs?: (target: StackTarget) => readonly ComposeContainer[]
+  /** The exit `stackUp` reports; default 0. */
+  readonly stackUpExit?: number
 }
 
 /** One recorded mutation. */
@@ -185,6 +198,10 @@ export type DockerCall =
   | { readonly kind: 'removeImage'; readonly repository: string; readonly tag: string }
   | { readonly kind: 'exec'; readonly request: ContainerExec }
   | { readonly kind: 'stopEngine' }
+  | { readonly kind: 'stackPull'; readonly target: StackTarget }
+  | { readonly kind: 'stackBuild'; readonly target: StackTarget }
+  | { readonly kind: 'stackUp'; readonly target: StackTarget }
+  | { readonly kind: 'stackDown'; readonly target: StackTarget; readonly removeLocalImages: boolean }
 
 export type StubDocker = Docker & {
   /** Mutations in the order they were requested. */
@@ -206,7 +223,7 @@ export function stubDocker(options: StubDockerOptions = {}): StubDocker {
   const imageInfo = new Map(
     Object.entries(options.imageInfo ?? {}).map(([ref, info]) => [
       ref,
-      { id: info.id ?? `${ref}#0`, created: info.created ?? '2026-10-19T00:00:00Z', labels: info.labels ?? {} },
+      { id: info.id ?? `${ref}#0`, created: info.created ?? '2026-10-19T00:00:00Z', labels: info.labels ?? {}, volumes: info.volumes ?? [] },
     ]),
   )
   // id → labels; the options' IDs count as carrying the managed label.
@@ -217,7 +234,12 @@ export function stubDocker(options: StubDockerOptions = {}): StubDocker {
   const replace = (ref: string, labels: Record<string, string> = {}) => {
     const old = imageInfo.get(ref)
     generation += 1
-    imageInfo.set(ref, { id: `${ref}#${generation}`, created: '2026-11-26T00:00:00Z', labels: { ...(old?.labels ?? {}), ...labels } })
+    imageInfo.set(ref, {
+      id: `${ref}#${generation}`,
+      created: '2026-11-26T00:00:00Z',
+      labels: { ...(old?.labels ?? {}), ...labels },
+      volumes: old?.volumes ?? [],
+    })
     if (old && tagsOf(old.id).length === 0) dangling.set(old.id, old.labels)
   }
   /** By reference or by ID, as `docker image inspect` takes either. */
@@ -227,8 +249,9 @@ export function stubDocker(options: StubDockerOptions = {}): StubDocker {
     const tagged = [...imageInfo.values()].find((info) => info.id === refOrId)
     if (tagged) return { ...tagged, tags: tagsOf(refOrId) }
     const labels = dangling.get(refOrId)
-    return labels ? { id: refOrId, created: '2026-10-19T00:00:00Z', labels, tags: [] } : null
+    return labels ? { id: refOrId, created: '2026-10-19T00:00:00Z', labels, tags: [], volumes: [] } : null
   }
+  let composeContainers = [...(options.composeContainers ?? [])]
   const execScript =
     options.exec ?? (() => ({ code: 1, stdout: '', stderr: 'stubDocker: no exec script configured' }))
 
@@ -263,7 +286,30 @@ export function stubDocker(options: StubDockerOptions = {}): StubDocker {
           return sizes
         }
       : fail,
+    composeContainers: available ? async () => composeContainers : fail,
     refresh() {},
+    stackConfig: async (target, configOptions) =>
+      options.stackConfig?.(target, configOptions) ?? { ok: false, message: 'stubDocker: no compose config scripted' },
+    async stackPull(target) {
+      requireAvailable(`pull images for ${target.project}`)
+      calls.push({ kind: 'stackPull', target })
+    },
+    async stackBuild(target) {
+      requireAvailable(`build ${target.project}`)
+      calls.push({ kind: 'stackBuild', target })
+    },
+    async stackUp(target) {
+      requireAvailable(`start ${target.project}`)
+      calls.push({ kind: 'stackUp', target })
+      composeContainers = [...composeContainers.filter((c) => c.project !== target.project), ...(options.stackStartsAs?.(target) ?? [])]
+      const code = options.stackUpExit ?? 0
+      return { code, stdout: '', stderr: code === 0 ? '' : 'stubDocker: a service failed to start' }
+    },
+    async stackDown(target, downOptions) {
+      requireAvailable(`stop ${target.project}`)
+      calls.push({ kind: 'stackDown', target, removeLocalImages: downOptions.removeLocalImages })
+      composeContainers = composeContainers.filter((c) => c.project !== target.project)
+    },
     async composeUp(target) {
       requireAvailable(`start ${target.project}`)
       calls.push({ kind: 'up', target })

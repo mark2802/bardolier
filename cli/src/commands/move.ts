@@ -25,6 +25,7 @@ import type { MoveOutput } from '../model/lifecycle.ts'
 import { findRoot } from '../projects.ts'
 import { removeFromRootIndex, upsertRootIndex } from '../rootindex.ts'
 import { requireProject } from '../workspace.ts'
+import { refuseStacks } from './stack.ts'
 import { relocate } from '../transfer.ts'
 import { formatBytes } from '../volumes.ts'
 import { requireRoot } from './new.ts'
@@ -37,6 +38,7 @@ export type MoveRequest = {
 
 export async function runMove(ctx: Context, request: MoveRequest): Promise<MoveOutput> {
   const project = requireProject(ctx, request.name)
+  refuseStacks([project.manifest], `move \`${project.name}\``)
 
   if (!request.root) throw new BardolierError('INVALID_ARGUMENT', 'Usage: bardolier move <name> --root <target>')
 

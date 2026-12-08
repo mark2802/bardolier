@@ -38,7 +38,9 @@ grows to provide it.
   `EXTRA_PORT_ATTACHED`, `EXTRA_PORT_NOT_ATTACHED`,
   `PACKAGE_ATTACHED`, `PACKAGE_NOT_ATTACHED`,
   `PORT_UNAVAILABLE`, `VOLUME_IN_USE`, `EJECT_BLOCKED`, `EJECT_NOT_APPLICABLE`,
-  `ROOT_UNREADABLE`, `INSUFFICIENT_SPACE`, `DOCKER_UNAVAILABLE`.
+  `ROOT_UNREADABLE`, `INSUFFICIENT_SPACE`, `DOCKER_UNAVAILABLE`,
+  `STACK_EXISTS`, `STACK_NOT_FOUND`, `STACK_INVALID`, `STACK_RUNNING`,
+  `STACK_PARTIAL`, `PROJECT_HAS_STACKS`.
 - **No partial mutation of a running project:** service add/remove, port
   add/remove and deps add/remove require the project stopped and fail
   `PROJECT_RUNNING` otherwise.
@@ -64,6 +66,11 @@ root the same way. Each root:
     data/    → /data:ro            service data, one directory per attached service
     local/   → /local              neither repository nor service data
     home/    → /state/home         the dev container's $HOME
+    stacks/<name>/                 # hosted compose (§6 Stacks); never mounted in the dev container
+      compose.yml                  # the owner's file, verbatim, never edited
+      stack.env                    # from --env-file, else empty: the only interpolation source
+      derived.yml                  # rendered at every `stack up`, never read back (§9)
+      volumes/                     # every stack volume, bound: <volume>/ and _paths/<service>/<path>
     work/<project>/                # seeded: CLAUDE.md, docs/{env,product,spec,dev-principles,architecture,design}.md (§10)
 ```
 
@@ -149,6 +156,12 @@ extra_ports:              # named ports beyond app_port (§5.1); absent/empty = 
   notebook:
     container_port: 8888
     host_port: 8888
+stacks:                   # hosted compose (§6 Stacks); absent/empty = none
+  prod:                   # ^[a-z0-9]+$
+    project_dir: evhub    # folder under work/ relative paths resolve against;
+                          # absent = the stack folder
+    ports:                # sorted; one per published port, stable for life (§5)
+      - { service: api, container_port: 8080, protocol: tcp, host_port: 8080 }
 created: 2026-08-19T10:00:00Z
 ```
 
@@ -234,6 +247,12 @@ silent repair.
 At `up`, every recorded `host_port` is re-validated as bindable. One squatted
 while the project was down fails `PORT_UNAVAILABLE` naming it — never a silent
 remap, which would break the user's saved connection strings.
+
+**Stack ports** follow the same rules, the band being the number the owner's
+file publishes: each `(service, container_port, protocol)` is allocated from it
+upward at `stack add`. `stack update` keeps every key still present, allocates
+new ones and releases dropped ones; `stack up` re-validates them like `up`.
+They are spoken for in every allocation and in the root index.
 
 The dev app reaches services over the Docker network by name (`postgres:5432`),
 as in prod. The host port is a debugging tap; `CLAUDE.md` states this so the
@@ -382,6 +401,47 @@ All commands accept `--json`. `<name>` is a project; `<svc>` a catalogue key.
   release the host port. Errors `PROJECT_RUNNING`, `EXTRA_PORT_NOT_ATTACHED`.
 - `bardolier port list <project>` — declared extra ports + resolved host ports.
 
+### Stacks
+The owner's own compose files, hosted per project (`INTENT.md`, "Arbitrary
+compose"). Compose project `bardolier_<project>-<name>`; every call passes `-p`,
+`--project-directory`, `--env-file stacks/<name>/stack.env` (so no `.env` in
+`work/` can steer it), `-f compose.yml` and, at `up`, `-f derived.yml`.
+- `bardolier stack add <project> <name> --file <f> [--project-dir <folder>]
+  [--env-file <f>]` — validate, allocate (§5), copy, persist. Validation reads
+  `docker compose config --format json --no-interpolate` plus the raw YAML and
+  lists every problem at once under `STACK_INVALID`, each naming its service
+  and fix: a port with no host side, a range, or a variable; a published port
+  on a service with more than one replica; `network_mode: host`; an external
+  network, volume, secret or config; a volume driver other than `local`, or
+  `driver_opts`; `include:` or `extends: file:`; and any path (bind source,
+  `env_file`, build context, secret/config file) outside the project folder or
+  built from a variable — which also refuses a `docker.sock` bind. Paths inside
+  `work/` are allowed and returned as `work_reads`: the agent can write to
+  them. Errors `STACK_EXISTS`, `STACK_INVALID`.
+- `bardolier stack update <project> <name> --file <f> [--env-file <f>]
+  [--force]` — validate, show a unified diff, confirm unless `--force`, replace.
+  Ports per §5. Errors `STACK_RUNNING`, `STACK_NOT_FOUND`, `STACK_INVALID`.
+- `bardolier stack up <project> <name>` — nothing starts until: the root is
+  mounted (Docker would otherwise create bind sources on the internal disk);
+  the file re-validates against the interpolated model; missing images are
+  pulled and `build:` services built; every recorded port is bindable
+  (`PORT_UNAVAILABLE`). Then `derived.yml` is rendered (§9) and `compose up -d`
+  run. A service not up afterwards is `STACK_PARTIAL` naming it, the stack left
+  as Compose left it. Idempotent.
+- `bardolier stack down <project> <name>` — `compose down`; data and images kept.
+- `bardolier stack remove <project> <name>` — down with `--rmi local`; each
+  pulled image is then removed unless a container uses it (Docker refuses).
+  Ports are released and the definition deleted; a non-empty `volumes/` stays
+  as the orphan `<project>/stacks/<name>` (Volumes, below), and `delete` counts
+  it as data.
+- `bardolier stack list <project>` — name, state (`running | stopped |
+  partial`), `failed_services`, ports. A one-shot service that exited 0 counts as up.
+- Until phase 44, `delete`, `move`, `clone` and `teardown` refuse a project with
+  stacks (`PROJECT_HAS_STACKS`), `down-all` and `eject` refuse while any stack
+  runs (`STACK_RUNNING`, naming them), and a stack shares no network with the
+  dev container. A separate network is not isolation: published ports stay
+  reachable from the dev container through `host.docker.internal`.
+
 ### Deps
 - `bardolier deps add <project> <package...>` — declare one or more apt package
   names; the derived image (§9) is built at the next `up`. Errors
@@ -412,7 +472,8 @@ All commands accept `--json`. `<name>` is a project; `<svc>` a catalogue key.
   size_human, last_project }` for everything ours nothing claims. Two `kind`s:
   a `directory` under some project's `data/` whose key its manifest no longer
   attaches — named `<project>/<key>`, needing only that one root readable,
-  with no labels and no cross-root reasoning — and a named `volume`, now only
+  with no labels and no cross-root reasoning (a removed stack's kept folder
+  is one too, named `<project>/stacks/<name>`) — and a named `volume`, now only
   the shared toolchain caches plus whatever an older layout left behind, which
   needs every root's claims. An unreadable root folds in its root index for
   the volume half (§5, §8); one that has never been indexed cannot
@@ -634,6 +695,11 @@ changed to accommodate them.
       "extra_ports": [                  // named ports beyond app_port (§5.1)
         { "name": "notebook", "host_port": 8888, "container_port": 8888,
           "url": "http://localhost:8888" }
+      ],
+      "stacks": [                       // §6 Stacks; [] for none; additive
+        { "name": "prod", "state": "running",  // running | stopped | partial
+          "failed_services": [],
+          "ports": [{ "service": "api", "container_port": 8080, "host_port": 8080 }] }
       ]
     }
   ],
@@ -685,6 +751,15 @@ Schema stability is the contract. Additive changes only once the app ships.
   than honoured. Writes go through `workspace.ts`, which skips a write whose
   bytes already match the file on disk: determinism made observable.
 - One user-defined network per project; services and dev container attached.
+- **A stack's `derived.yml`** (§6 Stacks) follows the same "never read back"
+  rule, and uses absolute paths only (relative ones resolve against the
+  project directory). Per service: `container_name: !reset null`, and
+  `ports: !override` publishing each owner port on its allocated host port with
+  the owner's `host_ip`. Every volume becomes a bind: a named volume to
+  `volumes/<volume>/`, shared by the services that name it; an anonymous one,
+  or an image `VOLUME` path the file leaves unmounted, to
+  `volumes/_paths/<service>/<path>` — read by `docker image inspect` after
+  pull/build, so a built image's inherited `VOLUME` is bound too.
 - **Image selection**: the dev container's `image:` is
   `<base_image>:latest` when `extra_packages` is empty, else the
   content-addressed `bardolier-deps-<base_image>:<hash>`, `hash` being a short

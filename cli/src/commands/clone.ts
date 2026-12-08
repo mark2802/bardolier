@@ -45,6 +45,7 @@ import { validate } from '../schema.ts'
 import { copyInto, requireSpace, sourceBytes, stageProject, type CopySource } from '../transfer.ts'
 import { formatBytes } from '../volumes.ts'
 import { requireFreeName, requireProjectName, requireRoot, requestedOfflineRoots } from './new.ts'
+import { refuseStacks } from './stack.ts'
 import { renderDegradedRoots } from '../rootindex.ts'
 import { requireStopped, resolveServices } from './service.ts'
 
@@ -72,6 +73,7 @@ function contentSources(sourceDir: string): CopySource[] {
 
 export async function runClone(ctx: Context, request: CloneRequest): Promise<CloneOutput> {
   const source = requireProject(ctx, request.source)
+  refuseStacks([source.manifest], `clone \`${source.name}\``)
   const name = requireProjectName(request.name, 'clone <source> <name> [--root <name>] [--with-content]')
 
   const sourceRoot = findRoot(ctx.config, source.root)

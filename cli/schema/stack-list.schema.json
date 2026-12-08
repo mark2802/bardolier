@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bardolier.local/schema/stack-list.schema.json",
+  "title": "bardolier stack list output",
+  "description": "A project's stacks with state and ports. cli-spec.md §6 (Stacks).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "project",
+    "stacks"
+  ],
+  "properties": {
+    "project": {
+      "type": "string",
+      "minLength": 1
+    },
+    "stacks": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/stack_summary"
+      }
+    }
+  },
+  "$defs": {
+    "stack_port": {
+      "type": "object",
+      "description": "One published stack port: allocated once from the owner's number, stable for life (cli-spec.md §5).",
+      "additionalProperties": false,
+      "required": [
+        "service",
+        "container_port",
+        "protocol",
+        "host_port"
+      ],
+      "properties": {
+        "service": {
+          "type": "string",
+          "minLength": 1
+        },
+        "container_port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "protocol": {
+          "type": "string",
+          "enum": [
+            "tcp",
+            "udp"
+          ]
+        },
+        "host_port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        }
+      }
+    },
+    "stack_summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "state",
+        "failed_services",
+        "ports",
+        "project_dir",
+        "dir"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+$"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "running",
+            "stopped",
+            "partial"
+          ]
+        },
+        "failed_services": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "ports": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/stack_port"
+          }
+        },
+        "project_dir": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dir": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}

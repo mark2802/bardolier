@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bardolier.local/schema/stack-update.schema.json",
+  "title": "bardolier stack update output",
+  "description": "What `bardolier stack update` replaced, kept, allocated and released. cli-spec.md §6 (Stacks), §5.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "project",
+    "stack",
+    "updated",
+    "diff",
+    "env_replaced",
+    "ports",
+    "added_ports",
+    "released_ports",
+    "work_reads"
+  ],
+  "properties": {
+    "project": {
+      "type": "string",
+      "minLength": 1
+    },
+    "stack": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+$"
+    },
+    "updated": {
+      "type": "boolean"
+    },
+    "diff": {
+      "type": "string",
+      "description": "Unified diff of the stored compose.yml against the new file; empty when they match."
+    },
+    "env_replaced": {
+      "type": "boolean"
+    },
+    "ports": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/stack_port"
+      }
+    },
+    "added_ports": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/stack_port"
+      }
+    },
+    "released_ports": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 65535
+      }
+    },
+    "work_reads": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  },
+  "$defs": {
+    "stack_port": {
+      "type": "object",
+      "description": "One published stack port: allocated once from the owner's number, stable for life (cli-spec.md §5).",
+      "additionalProperties": false,
+      "required": [
+        "service",
+        "container_port",
+        "protocol",
+        "host_port"
+      ],
+      "properties": {
+        "service": {
+          "type": "string",
+          "minLength": 1
+        },
+        "container_port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "protocol": {
+          "type": "string",
+          "enum": [
+            "tcp",
+            "udp"
+          ]
+        },
+        "host_port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        }
+      }
+    }
+  }
+}
