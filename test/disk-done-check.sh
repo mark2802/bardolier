@@ -15,7 +15,7 @@ track bardolier-myapp bardolier-myapp-postgres
 track_volume bardolier-myapp-home
 
 try_eject() {
-  node --input-type=module -e "
+  sweep node --input-type=module -e "
     import { createContext } from './cli/src/context.ts'
     import { createSsdDevice } from './cli/src/device.ts'
     import { runEject } from './cli/src/commands/ssd.ts'
@@ -66,6 +66,8 @@ if [ "${BARDOLIER_SKIP_DOCKER:-0}" = "1" ]; then
   skip "BARDOLIER_SKIP_DOCKER=1 — skipping the Docker half"
 elif ! docker version --format '{{.Server.Version}}' >/dev/null 2>&1; then
   skip "no Docker daemon — skipping the Docker half (the eject checks below still run)"
+elif host_bardolier_running; then
+  skip "bardolier containers are running on this host — skipping the Docker half so down-all cannot remove them"
 else
   DOCKER_OK=1
 fi
@@ -187,7 +189,7 @@ DELETED="$($BARDOLIER delete alpha --force --purge --json)" || bad "delete exite
 json_assert "$DELETED" 'd.deleted === true' && ok "alpha is deleted" || bad "delete reported the wrong outcome"
 [ ! -e "$MOUNTED/alpha" ] && ok "its directory is gone" || bad "the project directory survived"
 
-DOWNALL="$($BARDOLIER down-all --json)" || bad "down-all exited non-zero"
+DOWNALL="$(sweep $BARDOLIER down-all --json)" || bad "down-all exited non-zero"
 schema_assert down-all "$DOWNALL" && ok "down-all --json validates against down-all.schema.json" || bad "down-all output does not match its schema"
 json_assert "$DOWNALL" 'Array.isArray(d.projects) && Array.isArray(d.stopped)' \
   && ok "it reports every project it considered" || bad "down-all reported nothing"
@@ -236,7 +238,7 @@ schema_assert eject "$(json_value "$CLEAR" 'JSON.stringify(d.output)')" \
 json_assert "$CLEAR" 'd.unmounted.length === 1' \
   && ok "and the unmount was reached exactly once" || bad "the unmount did not happen"
 
-GONE="$(BARDOLIER_ROOT="$TMP/not-a-volume" $BARDOLIER eject --json 2>/dev/null || true)"
+GONE="$(BARDOLIER_ROOT="$TMP/not-a-volume" sweep $BARDOLIER eject --json 2>/dev/null || true)"
 json_assert "$GONE" 'd.error && d.error.code === "SSD_NOT_MOUNTED"' \
   && ok "ejecting what is not mounted is SSD_NOT_MOUNTED" || bad "eject accepted an absent volume"
 
