@@ -68,7 +68,7 @@ fi
 # ── 3. eject: refused immediately, nothing touched ────────────────────────────
 head "3. eject on a non-removable root (§6)"
 
-if OUT="$($BARDOLIER eject --json 2>&1)"; then
+if OUT="$(no_docker $BARDOLIER eject --json 2>&1)"; then
   bad "eject succeeded against a plain directory: $OUT"
 elif json_assert "$OUT" "d.error?.code === 'EJECT_NOT_APPLICABLE'"; then
   ok "EJECT_NOT_APPLICABLE, naming \`bardolier down-all\` instead of \"plug in the SSD\""
@@ -79,7 +79,7 @@ fi
 # ── 4. eject on a non-removable root: refused, naming a derived volume ────────
 head "4. eject on the internal disk (§6)"
 
-if OUT="$($BARDOLIER eject --json 2>&1)"; then
+if OUT="$(no_docker $BARDOLIER eject --json 2>&1)"; then
   bad "eject succeeded against a plain directory: $OUT"
 elif json_assert "$OUT" "d.error?.code === 'EJECT_NOT_APPLICABLE' && typeof d.error?.message === 'string' && d.error.message.length > 0"; then
   ok "EJECT_NOT_APPLICABLE, naming a derived volume"
@@ -90,7 +90,7 @@ fi
 # ── 5. eject on an absent root: SSD_NOT_MOUNTED naming the root ───────────────
 head "5. eject on an absent root (§6)"
 
-if OUT="$(BARDOLIER_ROOT="$ROOT/claude-projects-gone" $BARDOLIER eject --json 2>&1)"; then
+if OUT="$(BARDOLIER_ROOT="$ROOT/claude-projects-gone" no_docker $BARDOLIER eject --json 2>&1)"; then
   bad "eject succeeded against a root that does not exist: $OUT"
 elif json_assert "$OUT" "d.error?.code === 'SSD_NOT_MOUNTED' && d.error.message.includes('${ROOT}/claude-projects-gone')"; then
   ok "SSD_NOT_MOUNTED, naming the root"
@@ -182,19 +182,19 @@ json_assert "$AMBIGUOUS" 'd.error && d.error.code === "PROJECT_AMBIGUOUS"' \
 # ── 11. \`eject\` with more than one root requires a name ───────────────────────
 head "11. \`eject\` naming among several roots (§6)"
 
-EJECT_NO_ARG="$($BARDOLIER eject --json 2>/dev/null || true)"
+EJECT_NO_ARG="$(no_docker $BARDOLIER eject --json 2>/dev/null || true)"
 json_assert "$EJECT_NO_ARG" 'd.error && d.error.code === "INVALID_ARGUMENT" && d.error.message.includes("a, b")' \
   && ok "\`eject\` with two roots and no argument is INVALID_ARGUMENT, naming both" \
   || bad "eject did not ask which root: $EJECT_NO_ARG"
 
-EJECT_ROOT_AND_ALL="$($BARDOLIER eject a --all --json 2>/dev/null || true)"
+EJECT_ROOT_AND_ALL="$(no_docker $BARDOLIER eject a --all --json 2>/dev/null || true)"
 json_assert "$EJECT_ROOT_AND_ALL" 'd.error && d.error.code === "INVALID_ARGUMENT"' \
   && ok "\`eject <root> --all\` is INVALID_ARGUMENT — mutually exclusive" \
   || bad "eject accepted both a root and --all: $EJECT_ROOT_AND_ALL"
 
 # Neither root here is removable (phase 22): `--all` finds zero candidates,
 # same as the CLI would tell a single removable-less root.
-EJECT_ALL="$($BARDOLIER eject --all --json 2>/dev/null || true)"
+EJECT_ALL="$(no_docker $BARDOLIER eject --all --json 2>/dev/null || true)"
 json_assert "$EJECT_ALL" 'd.error && d.error.code === "EJECT_NOT_APPLICABLE"' \
   && ok "\`eject --all\` with no removable root is EJECT_NOT_APPLICABLE" \
   || bad "eject --all did not refuse a non-removable pair of roots: $EJECT_ALL"
