@@ -265,8 +265,10 @@ new ones and releases dropped ones; `stack up` re-validates them like `up`.
 They are spoken for in every allocation and in the root index.
 
 The dev app reaches services over the Docker network by name (`postgres:5432`),
-as in prod. The host port is a debugging tap; `CLAUDE.md` states this so the
-agent never wires the app to `localhost`.
+as in prod. The host port is a debugging tap; `env.md` (§10) states this so the
+agent never wires the app to `localhost`, along with the exceptions: the dev server
+and extra ports (§5.1, §9), and stacks (§6), reached by name when linked and through
+`host.docker.internal` when not.
 
 ### 5.1 Extra ports (named, archetype-independent)
 
@@ -880,8 +882,8 @@ are filed under that folder.
   them only when a task needs them.
 - `docs/env.md` — the environment, in terms that reproduce it **without**
   bardolier: base OS, toolchain versions (read from the bundled Dockerfile's
-  `ARG` pins, so they cannot drift; not Claude Code's, as builds default to the current release), `extra_packages`, the `/work` `/data` `/local`
-  `$HOME` filesystem, attached services (image, in-network `name:port`, env), the
+  `ARG` pins, so they cannot drift; not Claude Code's, as builds default to the current release), how to reach Python (through uv, when the image ships it), `extra_packages`, the `/work` `/data` `/local`
+  `$HOME` filesystem, attached services (image, in-network `name:port`, env) and the Services rule with its exceptions, the
   published dev-server and extra ports as container ports, and the archetype
   boundary. Never a host port (machine-specific), and bardolier appears only in a
   one-line footer linking its repository. Deterministic for a manifest, catalogue

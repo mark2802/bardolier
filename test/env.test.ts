@@ -96,4 +96,37 @@ describe('env (cli-spec.md §6)', () => {
     assert.ok((box.read('myapp', 'work', 'origin', 'docs', 'env.md') ?? '').includes('/work/origin'))
     assert.equal(box.exists('myapp', 'work', 'myapp'), false)
   })
+
+  test('Python is reached through uv, not a system python3', async () => {
+    const box = sandbox()
+    const ctx = makeContext(box)
+    await runNew(ctx, { name: 'myapp', archetype: 'web', services: undefined })
+    const { content } = runEnv(ctx, 'myapp')
+    assert.ok(content.includes('`uv run python'), content)
+    assert.ok(content.includes('`uv python install'))
+    assert.ok(content.includes('not a system `python3`'))
+  })
+
+  test('the Services rule lists each exception that applies, deterministically', async () => {
+    const box = sandbox()
+    const ctx = makeContext(box)
+    await runNew(ctx, { name: 'myapp', archetype: 'web', services: undefined })
+    const { manifest, dir } = requireProject(ctx, 'myapp')
+    writeManifest(ctx, dir, { ...manifest, extra_ports: { notebook: { container_port: 8888, host_port: 8888 } } })
+    const first = runEnv(ctx, 'myapp').content
+    assert.ok(first.includes('- The dev server: inside the container, `localhost:$PORT`'))
+    assert.ok(first.includes('- Extra ports (below) are published for a host-side client.'))
+    assert.ok(first.includes('`host.docker.internal:<published port>`'))
+    assert.equal(runEnv(ctx, 'myapp').content, first)
+  })
+
+  test('a library project has no dev-server or extra-port exception, but keeps stacks', async () => {
+    const box = sandbox()
+    const ctx = makeContext(box)
+    await runNew(ctx, { name: 'mylib', archetype: 'library', services: undefined })
+    const { content } = runEnv(ctx, 'mylib')
+    assert.ok(!content.includes('- The dev server:'))
+    assert.ok(!content.includes('- Extra ports'))
+    assert.ok(content.includes('- Stacks: a linked stack'))
+  })
 })
