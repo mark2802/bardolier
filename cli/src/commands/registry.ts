@@ -532,14 +532,16 @@ export const COMMANDS: readonly CommandNode[] = [
       {
         path: ['stack', 'add'],
         group: 'Stacks',
-        usage: 'stack add <project> <name> --file <f> [--project-dir <folder>] [--env-file <f>]',
+        usage: 'stack add <project> <name> --file <f> [--project-dir <folder>] [--env-file <f>] [--dry-run] [--expect <sha256>]',
         summary: 'Validate a compose file, allocate its ports, store it under stacks/<name>/.',
         flags: [
           { name: '--file', arg: '<f>', description: 'The compose file, copied verbatim. Required.' },
           { name: '--project-dir', arg: '<folder>', description: 'Folder under work/ its relative paths resolve against; default the stack folder.' },
           { name: '--env-file', arg: '<f>', description: 'Copied to stack.env, the only interpolation source.' },
+          { name: '--dry-run', description: 'Run every check and report the plan; write nothing, allocate no port.' },
+          { name: '--expect', arg: '<sha256>', description: "Refuse (STACK_CHANGED) unless the file still hashes to this; --dry-run reports it." },
         ],
-        errors: ['PROJECT_NOT_FOUND', 'PROJECT_AMBIGUOUS', 'STACK_EXISTS', 'STACK_INVALID', 'PORT_UNAVAILABLE', 'DOCKER_UNAVAILABLE', 'INVALID_ARGUMENT'],
+        errors: ['PROJECT_NOT_FOUND', 'PROJECT_AMBIGUOUS', 'STACK_EXISTS', 'STACK_INVALID', 'STACK_CHANGED', 'PORT_UNAVAILABLE', 'DOCKER_UNAVAILABLE', 'INVALID_ARGUMENT'],
         run: async (inv) => {
           const [project, name] = exactArgs(inv, byPath('stack add'), 2)
           return output(
@@ -549,6 +551,8 @@ export const COMMANDS: readonly CommandNode[] = [
               file: stringFlag(inv, '--file'),
               projectDir: stringFlag(inv, '--project-dir'),
               envFile: stringFlag(inv, '--env-file'),
+              dryRun: boolFlag(inv, '--dry-run'),
+              expect: stringFlag(inv, '--expect'),
             }),
             renderStackAdd,
           )
@@ -557,14 +561,16 @@ export const COMMANDS: readonly CommandNode[] = [
       {
         path: ['stack', 'update'],
         group: 'Stacks',
-        usage: 'stack update <project> <name> --file <f> [--env-file <f>] [--force]',
+        usage: 'stack update <project> <name> --file <f> [--env-file <f>] [--force] [--dry-run] [--expect <sha256>]',
         summary: 'Replace a stopped stack\'s file after showing the diff; keeps every port still published.',
         flags: [
           { name: '--file', arg: '<f>', description: 'The new compose file. Required.' },
           { name: '--env-file', arg: '<f>', description: 'Replace stack.env too.' },
           { name: '--force', description: 'Skip the confirmation prompt.' },
+          { name: '--dry-run', description: 'Run every check and report the plan; write nothing, allocate no port. Needs no --force.' },
+          { name: '--expect', arg: '<sha256>', description: "Refuse (STACK_CHANGED) unless the file still hashes to this; --dry-run reports it." },
         ],
-        errors: ['PROJECT_NOT_FOUND', 'PROJECT_AMBIGUOUS', 'STACK_NOT_FOUND', 'STACK_RUNNING', 'STACK_INVALID', 'PORT_UNAVAILABLE', 'DOCKER_UNAVAILABLE', 'INVALID_ARGUMENT'],
+        errors: ['PROJECT_NOT_FOUND', 'PROJECT_AMBIGUOUS', 'STACK_NOT_FOUND', 'STACK_RUNNING', 'STACK_INVALID', 'STACK_CHANGED', 'PORT_UNAVAILABLE', 'DOCKER_UNAVAILABLE', 'INVALID_ARGUMENT'],
         run: async (inv) => {
           const [project, name] = exactArgs(inv, byPath('stack update'), 2)
           return output(
@@ -575,6 +581,8 @@ export const COMMANDS: readonly CommandNode[] = [
               envFile: stringFlag(inv, '--env-file'),
               force: boolFlag(inv, '--force'),
               json: inv.json,
+              dryRun: boolFlag(inv, '--dry-run'),
+              expect: stringFlag(inv, '--expect'),
             }),
             renderStackUpdate,
           )

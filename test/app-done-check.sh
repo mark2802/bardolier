@@ -200,6 +200,7 @@ for file in \
   "$APP/Views/ClonePanel.swift" \
   "$APP/Views/MovePanel.swift" \
   "$APP/Views/StacksPanel.swift" \
+  "$APP/Views/StackFormPanel.swift" \
   "$APP/Views/ReclaimPanel.swift" \
   "$APP/Views/PreferencesPanel.swift" \
   "$APP/DebugStatusView.swift" \
@@ -275,10 +276,11 @@ if grep -q 'case stacks(project: String)' "$APP/Views/MenuBarRootView.swift"; th
 else
   bad "MenuPanel has no .stacks(project:) case"
 fi
-if grep -q 'if !project.stackList.isEmpty' "$APP/Views/MenuBarRootView.swift" && grep -q 'Stacks…' "$APP/Views/MenuBarRootView.swift"; then
-  ok "ProjectRow offers Stacks… only for a project that has stacks"
+# Phase 46: Stacks… is where the first stack is added, so a project with none offers it too.
+if ! grep -q 'if !project.stackList.isEmpty' "$APP/Views/MenuBarRootView.swift" && grep -q 'MenuTextRow(title: stacksTitle' "$APP/Views/MenuBarRootView.swift"; then
+  ok "ProjectRow offers Stacks… for a project with no stacks"
 else
-  bad "ProjectRow's Stacks… row is missing or unconditional"
+  bad "ProjectRow's Stacks… row is missing or still hidden for a project with no stacks"
 fi
 if ! grep -q 'Process(' "$APP/Views/StacksPanel.swift" \
   && grep -q 'store.stackUp(' "$APP/Views/StacksPanel.swift" && grep -q 'client.stackUp(' "$APP/BardolierStore.swift" \
@@ -286,6 +288,26 @@ if ! grep -q 'Process(' "$APP/Views/StacksPanel.swift" \
   ok "StacksPanel spawns nothing and goes through the store and the client (§4)"
 else
   bad "StacksPanel does not route its calls through the store and client"
+fi
+# Phase 46: authoring is a reviewed dry run, then the real run pinned to the reviewed bytes.
+if [ -f "$APP/Views/StackFormPanel.swift" ] && ! grep -q 'Process(' "$APP/Views/StackFormPanel.swift" \
+  && grep -q 'store.stackAddPreview(' "$APP/Views/StackFormPanel.swift" && grep -q 'client.stackAdd(' "$APP/BardolierStore.swift" \
+  && grep -q 'store.stackUpdate(' "$APP/Views/StackFormPanel.swift" && grep -q 'client.stackUpdate(' "$APP/BardolierStore.swift"; then
+  ok "StackFormPanel spawns nothing and goes through the store and the client (§4)"
+else
+  bad "StackFormPanel is missing or does not route its calls through the store and client"
+fi
+UPDATE_FORCE="$(awk '/func stackUpdate\(/,/^    }/' "$APP/Bardolier/BardolierClient.swift" | grep -- '"--force"')"
+if [ "$(printf '%s\n' "$UPDATE_FORCE" | grep -c .)" = 1 ] && printf '%s' "$UPDATE_FORCE" | grep -q 'if let expect.*"--expect", expect, "--force"' \
+  && ! awk '/func stackAdd\(/,/^    }/' "$APP/Bardolier/BardolierClient.swift" | grep -q -- '--force'; then
+  ok "--force reaches stackUpdate only alongside --expect"
+else
+  bad "stackUpdate sends --force without --expect (or stackAdd sends it at all)"
+fi
+if grep -q 'Stop \\(stack.name) to update it.' "$APP/Views/StacksPanel.swift"; then
+  ok "Update… says why it is disabled while the stack runs (§11)"
+else
+  bad "Update… is disabled without a reason"
 fi
 if grep -q 'linkBlockedReason' "$APP/Views/StacksPanel.swift" && grep -q 'upStacks' "$APP/Views/MovePanel.swift" && grep -q 'upStacks' "$APP/Views/ClonePanel.swift"; then
   ok "Link, Move and --with-content say which running container blocks them (§11)"

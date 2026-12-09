@@ -59,6 +59,7 @@ nonisolated struct BardolierErrorCode: BardolierToken {
     static let stackInvalid = BardolierErrorCode(rawValue: "STACK_INVALID")
     static let stackRunning = BardolierErrorCode(rawValue: "STACK_RUNNING")
     static let stackPartial = BardolierErrorCode(rawValue: "STACK_PARTIAL")
+    static let stackChanged = BardolierErrorCode(rawValue: "STACK_CHANGED")
     static let projectHasStacks = BardolierErrorCode(rawValue: "PROJECT_HAS_STACKS")
     static let internalError = BardolierErrorCode(rawValue: "INTERNAL_ERROR")
 
@@ -91,6 +92,7 @@ nonisolated struct BardolierErrorCode: BardolierToken {
         case .stackExists: return "That project already has a stack with that name."
         case .stackNotFound: return "That stack isn’t there any more."
         case .stackPartial: return "The stack didn’t fully start."
+        case .stackChanged: return "The compose file changed since you reviewed it. Review it again."
         // STACK_INVALID: the CLI's message names each clash or problem and its
         // fix, which no short line can replace.
         // INVALID_ARGUMENT, NOT_IMPLEMENTED and INTERNAL_ERROR are bugs in the
@@ -142,6 +144,8 @@ nonisolated struct BardolierErrorDetails: Codable, Hashable, Sendable {
     let stacks: [String]?
     /// STACK_PARTIAL: the services that did not come up.
     let failedServices: [String]?
+    /// STACK_INVALID: every reason the file was refused, each with its fix.
+    let problems: [StackProblem]?
 
     /// Every field defaults to absent, because every field IS usually absent:
     /// a code carries the one or two details it has and nothing else. Spelled
@@ -159,7 +163,8 @@ nonisolated struct BardolierErrorDetails: Codable, Hashable, Sendable {
         state: ProjectState? = nil,
         roots: [String]? = nil,
         stacks: [String]? = nil,
-        failedServices: [String]? = nil
+        failedServices: [String]? = nil,
+        problems: [StackProblem]? = nil
     ) {
         self.holders = holders
         self.reason = reason
@@ -173,7 +178,16 @@ nonisolated struct BardolierErrorDetails: Codable, Hashable, Sendable {
         self.roots = roots
         self.stacks = stacks
         self.failedServices = failedServices
+        self.problems = problems
     }
+}
+
+/// One reason STACK_INVALID refuses a compose file (cli-spec.md §6 Stacks).
+nonisolated struct StackProblem: Codable, Hashable, Sendable {
+    /// The service at fault, or nil for a top-level key.
+    let service: String?
+    let problem: String
+    let fix: String
 }
 
 /// Everything that can go wrong between "the app wants to run a command" and
@@ -212,6 +226,12 @@ nonisolated enum BardolierFailure: Error, Sendable {
     /// STACK_RUNNING's `<project>/<stack>` list, or empty.
     var runningStacks: [String] {
         if case .cli(let body) = self, body.code == .stackRunning { return body.details?.stacks ?? [] }
+        return []
+    }
+
+    /// STACK_INVALID's problem list, or empty.
+    var stackProblems: [StackProblem] {
+        if case .cli(let body) = self, body.code == .stackInvalid { return body.details?.problems ?? [] }
         return []
     }
 

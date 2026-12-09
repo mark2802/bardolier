@@ -449,12 +449,9 @@ struct ProjectRow: View {
                     MenuTextRow(title: "Services…", systemImage: "cylinder.split.1x2", isDisabled: store.isBusy) {
                         openServices()
                     }
-                    // Only for a project that hosts stacks (phase 45); adding
-                    // one is a terminal job (`bardolier stack add`).
-                    if !project.stackList.isEmpty {
-                        MenuTextRow(title: stacksTitle, systemImage: "square.stack.3d.up", isDisabled: store.isBusy) {
-                            openStacks()
-                        }
+                    // Always offered: the panel is where a first stack is added (phase 46).
+                    MenuTextRow(title: stacksTitle, systemImage: "square.stack.3d.up", isDisabled: store.isBusy) {
+                        openStacks()
                     }
                     // Cloning creates; it never touches this project. The panel
                     // itself decides whether the content can travel (§8.1).

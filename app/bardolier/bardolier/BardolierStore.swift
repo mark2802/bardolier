@@ -467,7 +467,47 @@ final class BardolierStore: ObservableObject {
         notice = (result.wasRunning ? "\(name) stopped. Its data is untouched." : "\(name) was already stopped.") + stopped
     }
 
-    // MARK: Stacks (app-spec.md §6.1). Add and update stay in the terminal.
+    // MARK: Stacks (app-spec.md §6.1)
+
+    /// `stack add --dry-run`: writes nothing, so nothing to refresh. A refusal
+    /// lands in `lastError`, whose `stackProblems` the form lists.
+    func stackAddPreview(project: String, name: String, file: String, projectDir: String?, envFile: String?) async -> StackAddOutput? {
+        await perform("Reviewing stack \(name)", refresh: false) { client in
+            try await client.stackAdd(project: project, name: name, file: file, projectDir: projectDir, envFile: envFile, dryRun: true, expect: nil)
+        }
+    }
+
+    /// Only after a clean review, with its hash: STACK_CHANGED sends the form back to Review.
+    func stackAdd(project: String, name: String, file: String, projectDir: String?, envFile: String?, expect: String) async -> Bool {
+        let result = await perform("Adding stack \(name)") { client in
+            try await client.stackAdd(project: project, name: name, file: file, projectDir: projectDir, envFile: envFile, dryRun: false, expect: expect)
+        }
+        guard let result else { return false }
+        notice = "Added stack \(name).\(Self.portsNote(result.ports))"
+        return true
+    }
+
+    func stackUpdatePreview(project: String, name: String, file: String, envFile: String?) async -> StackUpdateOutput? {
+        await perform("Reviewing stack \(name)", refresh: false) { client in
+            try await client.stackUpdate(project: project, name: name, file: file, envFile: envFile, dryRun: true, expect: nil)
+        }
+    }
+
+    func stackUpdate(project: String, name: String, file: String, envFile: String?, expect: String) async -> Bool {
+        let result = await perform("Updating stack \(name)") { client in
+            try await client.stackUpdate(project: project, name: name, file: file, envFile: envFile, dryRun: false, expect: expect)
+        }
+        guard let result else { return false }
+        let released = result.releasedPorts.isEmpty ? "" : " Released \(result.releasedPorts.map(String.init).joined(separator: ", "))."
+        notice = "Updated stack \(name).\(Self.portsNote(result.addedPorts))\(released)"
+        return true
+    }
+
+    /// " Ports: web 8080, db 5432." — or nothing.
+    private static func portsNote(_ ports: [StackPort]) -> String {
+        guard !ports.isEmpty else { return "" }
+        return " Ports: " + ports.map { "\($0.service) \(String($0.hostPort))" }.joined(separator: ", ") + "."
+    }
 
     func stackUp(project: String, stack: String) async {
         let result = await perform("Starting stack \(stack)") { client in

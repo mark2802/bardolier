@@ -217,8 +217,36 @@ nonisolated struct BardolierClient: Sendable {
         try await run(["eject", "--all"] + (stopDocker ? ["--stop-docker"] : []) + (stacks ? ["--stacks"] : []))
     }
 
-    // MARK: Stacks (cli-spec.md §6). `add` and `update` stay in the terminal
-    // (phase 45): authoring a stack means reading STACK_INVALID and a diff.
+    // MARK: Stacks (cli-spec.md §6)
+
+    /// `dryRun` reviews and writes nothing. `expect` is the reviewed file's
+    /// sha256: the real run refuses STACK_CHANGED if the bytes moved since.
+    func stackAdd(
+        project: String, name: String, file: String, projectDir: String?, envFile: String?,
+        dryRun: Bool, expect: String?
+    ) async throws -> StackAddOutput {
+        var argv = ["stack", "add", project, name, "--file", file]
+        if let projectDir { argv += ["--project-dir", projectDir] }
+        if let envFile { argv += ["--env-file", envFile] }
+        if dryRun { argv.append("--dry-run") }
+        if let expect { argv += ["--expect", expect] }
+        return try await run(argv)
+    }
+
+    /// Refused while the stack runs. `--force` stands in for the terminal's
+    /// diff prompt, so it is sent only with `--expect`: the consent is to the
+    /// bytes that were reviewed, never to whatever the file holds now.
+    func stackUpdate(
+        project: String, name: String, file: String, envFile: String?,
+        dryRun: Bool, expect: String?
+    ) async throws -> StackUpdateOutput {
+        var argv = ["stack", "update", project, name, "--file", file]
+        if let envFile { argv += ["--env-file", envFile] }
+        if dryRun { argv.append("--dry-run") }
+        if let expect { argv += ["--expect", expect, "--force"] }
+        return try await run(argv)
+    }
+
 
     func stackUp(project: String, stack: String) async throws -> StackUpOutput {
         try await run(["stack", "up", project, stack])

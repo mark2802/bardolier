@@ -5,7 +5,8 @@
  * against the project folder, and only §5-allocated ports are published.
  */
 
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { Context } from '../context.ts'
 import { BardolierError } from '../errors.ts'
@@ -94,6 +95,40 @@ function requireProjectDir(projectDir: string, value: string): string {
   return trimmed
 }
 
+/**
+ * The owner's file, read once: what is hashed, validated and stored are the
+ * same bytes. `--expect` refuses (`STACK_CHANGED`) once they stop matching the
+ * hash the owner reviewed — the file often sits in `work/`, where the agent writes.
+ */
+type OwnerFile = { readonly path: string; readonly bytes: Buffer; readonly sha256: string }
+
+function sha256(bytes: Buffer): string {
+  return createHash('sha256').update(bytes).digest('hex')
+}
+
+function readOwnerFile(path: string): OwnerFile {
+  const bytes = readFileSync(path)
+  return { path, bytes, sha256: sha256(bytes) }
+}
+
+function requireUnchanged(project: string, stack: string, file: OwnerFile, expect: string | undefined): void {
+  if (expect === undefined) return
+  let now: string | null = null
+  try {
+    now = sha256(readFileSync(file.path))
+  } catch {
+    // Gone since it was read: as changed as it gets.
+  }
+  if (file.sha256 === expect.toLowerCase() && now === file.sha256) return
+  throw new BardolierError('STACK_CHANGED', `\`${file.path}\` has changed since it was reviewed; review stack \`${stack}\` again.`, {
+    project,
+    stack,
+    file: file.path,
+    expected: expect,
+    actual: now,
+  })
+}
+
 function rows(ports: readonly StackPort[]): StackPortRow[] {
   return sortStackPorts(ports).map((p) => ({ service: p.service, container_port: p.container_port, protocol: p.protocol, host_port: p.host_port }))
 }
@@ -167,11 +202,11 @@ async function validateFile(
   project: DiscoveredProject,
   name: string,
   stack: Pick<ProjectStack, 'project_dir'>,
-  file: string,
+  file: OwnerFile,
   envFile: string,
 ): Promise<{ ports: PublishedPort[]; workReads: string[] }> {
-  const problems = rawProblems(readFileSync(file, 'utf8'))
-  const target = { ...stackTarget(project.dir, project.name, name, stack, false), envFile, files: [file] }
+  const problems = rawProblems(file.bytes.toString('utf8'))
+  const target = { ...stackTarget(project.dir, project.name, name, stack, false), envFile, files: [file.path] }
   const config = await ctx.docker.stackConfig(target, { interpolate: false })
   if (!config.ok) {
     problems.push({ service: null, problem: `Compose rejects the file: ${config.message}`, fix: 'make `docker compose config` accept it' })
@@ -320,6 +355,8 @@ export type StackAddRequest = {
   readonly file: string | undefined
   readonly projectDir: string | undefined
   readonly envFile: string | undefined
+  readonly dryRun?: boolean
+  readonly expect?: string | undefined
 }
 
 export async function runStackAdd(ctx: Context, request: StackAddRequest): Promise<StackAddOutput> {
@@ -331,29 +368,35 @@ export async function runStackAdd(ctx: Context, request: StackAddRequest): Promi
       stack: name,
     })
   }
-  const file = requireFile(request.file, '--file')
+  const file = readOwnerFile(requireFile(request.file, '--file'))
   const envFile = request.envFile === undefined ? null : requireFile(request.envFile, '--env-file')
   const stack: Pick<ProjectStack, 'project_dir'> =
     request.projectDir === undefined ? {} : { project_dir: requireProjectDir(project.dir, request.projectDir) }
 
   const validation = await validateFile(ctx, project, name, stack, file, envFile ?? '/dev/null')
-  const ports = await allocate(ctx, project.name, name, validation.ports, [])
-
+  requireUnchanged(project.name, name, file, request.expect)
   const dir = stackDir(project.dir, name)
-  mkdirSync(join(dir, STACK_VOLUMES), { recursive: true })
-  // Copied, never rendered: the owner's bytes stay the owner's (INTENT 7).
-  copyFileSync(file, join(dir, STACK_COMPOSE))
-  if (envFile === null) writeFileSync(join(dir, STACK_ENV), '')
-  else copyFileSync(envFile, join(dir, STACK_ENV))
-  persistStacks(ctx, project, { ...(project.manifest.stacks ?? {}), [name]: { ...stack, ports } })
-
-  const degraded = offlineRoots(ctx, discoverProjects(ctx.config))
-  return {
+  const base = {
     project: project.name,
     stack: name,
     dir,
     compose_project: stackComposeProject(project.name, name),
     project_dir: stack.project_dir ?? null,
+  }
+  // Like `adopt --dry-run`: no port, which could go stale before the real run.
+  if (request.dryRun === true) return { ...base, ports: [], work_reads: validation.workReads, dry_run: true, file_sha256: file.sha256 }
+
+  const ports = await allocate(ctx, project.name, name, validation.ports, [])
+  mkdirSync(join(dir, STACK_VOLUMES), { recursive: true })
+  // Copied, never rendered: the owner's bytes stay the owner's (INTENT 7).
+  writeFileSync(join(dir, STACK_COMPOSE), file.bytes)
+  if (envFile === null) writeFileSync(join(dir, STACK_ENV), '')
+  else writeFileSync(join(dir, STACK_ENV), readFileSync(envFile))
+  persistStacks(ctx, project, { ...(project.manifest.stacks ?? {}), [name]: { ...stack, ports } })
+
+  const degraded = offlineRoots(ctx, discoverProjects(ctx.config))
+  return {
+    ...base,
     ports: rows(ports),
     work_reads: validation.workReads,
     ...(degraded.length > 0 ? { degraded_roots: degraded } : {}),
@@ -370,6 +413,15 @@ function renderWorkReads(paths: readonly string[]): string[] {
 }
 
 export function renderStackAdd(output: StackAddOutput): string[] {
+  if (output.dry_run === true) {
+    return [
+      `Stack \`${output.stack}\` can be added to ${output.project} (${output.compose_project}).`,
+      ...renderWorkReads(output.work_reads),
+      `  file sha256: ${output.file_sha256 ?? ''}`,
+      '',
+      'Nothing was written and no port allocated. Run without --dry-run (with --expect <sha256>) to add it.',
+    ]
+  }
   return [
     `Added stack \`${output.stack}\` to ${output.project} (${output.compose_project}).`,
     `  folder: ${output.dir}`,
@@ -390,13 +442,15 @@ export type StackUpdateRequest = {
   readonly envFile: string | undefined
   readonly force: boolean
   readonly json: boolean
+  readonly dryRun?: boolean
+  readonly expect?: string | undefined
 }
 
 export async function runStackUpdate(ctx: Context, request: StackUpdateRequest): Promise<StackUpdateOutput> {
   const project = requireProject(ctx, request.project)
   const name = requireStackName(request.name, 'stack update <project> <name> --file <f>')
   const stack = requireStack(project, name)
-  const file = requireFile(request.file, '--file')
+  const file = readOwnerFile(requireFile(request.file, '--file'))
   const envFile = request.envFile === undefined ? null : requireFile(request.envFile, '--env-file')
   const dir = stackDir(project.dir, name)
 
@@ -404,7 +458,7 @@ export async function runStackUpdate(ctx: Context, request: StackUpdateRequest):
 
   const validation = await validateFile(ctx, project, name, stack, file, envFile ?? join(dir, STACK_ENV))
   if (stack.linked === true) {
-    const clashes = linkClashes(name, declaredServices(readFileSync(file, 'utf8')), takenNames(project.dir, project.manifest, name))
+    const clashes = linkClashes(name, declaredServices(file.bytes.toString('utf8')), takenNames(project.dir, project.manifest, name))
     if (clashes.length > 0) throw invalid(project.name, name, clashes)
   }
   const plan = portPlan(stack.ports, validation.ports)
@@ -415,10 +469,23 @@ export async function runStackUpdate(ctx: Context, request: StackUpdateRequest):
     } catch {
       // A missing stored file diffs as empty: the update restores it.
     }
-    return unifiedDiff(before, readFileSync(file, 'utf8'), `stacks/${name}/${STACK_COMPOSE}`, file)
+    return unifiedDiff(before, file.bytes.toString('utf8'), `stacks/${name}/${STACK_COMPOSE}`, file.path)
   })()
+  requireUnchanged(project.name, name, file, request.expect)
 
   const base = { project: project.name, stack: name, diff, env_replaced: envFile !== null, work_reads: validation.workReads }
+  if (request.dryRun === true) {
+    // Kept ports only, as `add --dry-run`: a new one is allocated by the real run.
+    return {
+      ...base,
+      updated: false,
+      ports: rows(plan.kept),
+      added_ports: [],
+      released_ports: plan.released.map((p) => p.host_port).sort((a, b) => a - b),
+      dry_run: true,
+      file_sha256: file.sha256,
+    }
+  }
   if (!request.force && (diff !== '' || envFile !== null)) {
     if (request.json) {
       throw new BardolierError('INVALID_ARGUMENT', `Refusing to replace stack \`${name}\` without confirmation. Under --json, pass --force.`)
@@ -431,8 +498,8 @@ export async function runStackUpdate(ctx: Context, request: StackUpdateRequest):
 
   const added = await allocate(ctx, project.name, name, plan.added, plan.released)
   const ports = sortStackPorts([...plan.kept, ...added])
-  copyFileSync(file, join(dir, STACK_COMPOSE))
-  if (envFile !== null) copyFileSync(envFile, join(dir, STACK_ENV))
+  writeFileSync(join(dir, STACK_COMPOSE), file.bytes)
+  if (envFile !== null) writeFileSync(join(dir, STACK_ENV), readFileSync(envFile))
   persistStacks(ctx, project, { ...(project.manifest.stacks ?? {}), [name]: { ...stack, ports } })
 
   return {
@@ -445,6 +512,15 @@ export async function runStackUpdate(ctx: Context, request: StackUpdateRequest):
 }
 
 export function renderStackUpdate(output: StackUpdateOutput): string[] {
+  if (output.dry_run === true) {
+    const lines = [`Stack \`${output.stack}\` in ${output.project} can be updated.`]
+    lines.push(output.diff === '' ? '  compose.yml: unchanged' : output.diff.trimEnd())
+    if (output.env_replaced) lines.push('  stack.env: would be replaced')
+    if (output.released_ports.length > 0) lines.push(`  would release ports: ${output.released_ports.join(', ')}`)
+    lines.push(...renderWorkReads(output.work_reads), `  file sha256: ${output.file_sha256 ?? ''}`, '')
+    lines.push('Nothing was written. Run without --dry-run (with --expect <sha256>) to replace it; new ports are allocated then.')
+    return lines
+  }
   if (!output.updated) return [`Left stack \`${output.stack}\` in ${output.project} as it was.`]
   const lines = [`Updated stack \`${output.stack}\` in ${output.project}.`]
   lines.push(`  compose.yml: ${output.diff === '' ? 'unchanged' : 'replaced'}`)

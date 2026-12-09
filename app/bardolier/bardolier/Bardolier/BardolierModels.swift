@@ -720,6 +720,39 @@ nonisolated struct StackPort: Codable, Hashable, Identifiable, Sendable {
     var id: String { "\(service):\(containerPort)/\(self.protocol)" }
 }
 
+/// `stack add`, real or `--dry-run` (phase 46). A dry run allocates nothing,
+/// so its `ports` is empty; `fileSha256` is what the real run's `--expect` takes.
+nonisolated struct StackAddOutput: Codable, Hashable, Sendable {
+    let project: String
+    let stack: String
+    let dir: String
+    let composeProject: String
+    let projectDir: String?
+    let ports: [StackPort]
+    /// Paths the stack reads inside `work/`: the agent can edit them.
+    let workReads: [String]
+    let degradedRoots: [OfflineRoot]?
+    let dryRun: Bool?
+    let fileSha256: String?
+}
+
+/// `stack update`, real or `--dry-run` (phase 46). A dry run lists only the
+/// ports kept; new ones are allocated by the real run.
+nonisolated struct StackUpdateOutput: Codable, Hashable, Sendable {
+    let project: String
+    let stack: String
+    let updated: Bool
+    /// Unified diff of the stored file against the new one; empty when equal.
+    let diff: String
+    let envReplaced: Bool
+    let ports: [StackPort]
+    let addedPorts: [StackPort]
+    let releasedPorts: [Int]
+    let workReads: [String]
+    let dryRun: Bool?
+    let fileSha256: String?
+}
+
 nonisolated struct StackUpOutput: Codable, Hashable, Sendable {
     let project: String
     let stack: String

@@ -57,6 +57,15 @@
       "items": {
         "$ref": "#/$defs/offline_root"
       }
+    },
+    "dry_run": {
+      "const": true,
+      "description": "Present only under --dry-run: nothing was written and no new port allocated (ports lists only those kept)."
+    },
+    "file_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "Present only under --dry-run: sha256 of the compose file's bytes, for the real run's --expect."
     }
   },
   "$defs": {

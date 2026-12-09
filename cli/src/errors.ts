@@ -70,6 +70,8 @@ const EXTENDED_ERROR_CODES = [
   'STACK_RUNNING',
   /** `stack up` started the stack but a service did not come up; the stack is left as Compose left it. */
   'STACK_PARTIAL',
+  /** `stack add`/`update --expect`: the file no longer hashes to the reviewed value; nothing was written. */
+  'STACK_CHANGED',
   /** The command does not yet handle a project that hosts stacks (phase 44). */
   'PROJECT_HAS_STACKS',
   /** Anything that escaped as an unexpected exception. */
