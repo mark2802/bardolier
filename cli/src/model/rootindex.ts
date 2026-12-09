@@ -21,6 +21,8 @@ export type RootIndexProject = {
   base_image: BaseImage
   /** Every host port this project holds — dev server, services, extra ports. */
   ports: RootIndexPort[]
+  /** Joined network → the dev container's aliases on it (§6 Networks). Absent = joins none. */
+  networks?: Record<string, string[]>
 }
 
 export type RootIndex = {

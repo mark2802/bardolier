@@ -3,21 +3,21 @@
 **Decided** in `INTENT.md` (Outside networks, 2026-12-09): the network belongs to an outside
 Compose project, and bardolier joins it without hosting that project.
 
-**Goal:** evhub's stack runs on the host with tiered networks. Its `data` tier is `evhub-data`:
-`--internal`, on 10.250.1.0/24. The stack's API recognises callers by that subnet. evhub's dev
-container joins that tier and reaches `postgres`, `storage` and `mailpit` by name. Each pack repo
-is its own bardolier project, and its dev container joins the same network under its own alias
-(`dev-glastonbury`), so the stack's Dagster can reach it. `stack link` doesn't fit, because the
+**Goal:** an outside stack runs on the host with tiered networks. Its `data` tier is `shared-data`:
+`--internal`, on 10.250.1.0/24. The stack's API recognises callers by that subnet. A project's dev
+container joins that tier and reaches the stack's services by name. Related repos are each their
+own bardolier project, and each dev container joins the same network under its own alias
+(`dev-worker`), so the stack's services can reach it. `stack link` doesn't fit, because the
 stack isn't a bardolier stack.
 
 **Manifest** (§4.2): a new `networks` map, sorted by key and absent when empty. Its options are
-limited to the two evhub needs.
+limited to the two that case needs.
 ```yaml
 networks:
-  evhub-data:                 # the Docker network's exact name, not prefixed
+  shared-data:                # the Docker network's exact name, not prefixed
     internal: true            # absent = false
     subnet: 10.250.1.0/24     # absent = Docker picks one
-    aliases: [dev-glastonbury] # extra DNS names for the dev container; absent = none
+    aliases: [dev-worker]     # extra DNS names for the dev container; absent = none
 ```
 Names that start with `bardolier_` are refused, as is the project's own network: those belong
 to bardolier.
@@ -75,4 +75,4 @@ leg that needs the owner's go-ahead):
   - `docker network inspect` shows `Internal=true` and the subnet.
   - After `down`, `delete` and `teardown`, the network still exists.
   - A pre-created non-internal `bdlrtest-data` makes `up` fail with `NETWORK_MISMATCH`.
-- Owner's acceptance test on evhub: the check in evhub's 004 §1.
+- Owner's acceptance test on a real project with an outside stack.

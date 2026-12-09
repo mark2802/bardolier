@@ -2,7 +2,7 @@
 
 **Goal:** `bardolier-web` moves from `node:22-bookworm-slim` to `node:26-trixie-slim`. Bookworm left
 regular security support on 2026-07-12, and Node 26 is the current LTS. The image also gains
-Corepack, which Node 26 no longer includes, and two conveniences that evhub needs. A small project
+Corepack, which Node 26 no longer includes, and two conveniences a project in use needs. A small project
 gets all of this without noticing: there is no new flag, manifest field or command. Existing
 projects keep working after `bardolier update`. The phase checks each one and names any that need
 a step from the owner.
@@ -22,7 +22,7 @@ a step from the owner.
 - `$HOME/.local/bin` is appended to the **end** of `PATH`. Binaries a project installs into its
   persistent home then resolve from every shell, `docker exec … sh` included. The image's `claude`
   still takes precedence over a stale copy in home (`stale_agent_copies`, §6 `update`).
-- `PLAYWRIGHT_VERSION=1.65.1`, the version evhub pins. Checked on 2026-12-09: its 110 install-deps
+- `PLAYWRIGHT_VERSION=1.65.1`, the version a project in use pins. Checked on 2026-12-09: its 110 install-deps
   packages, plus `xvfb` and `xauth`, resolve on trixie arm64 under their t64 names. Other projects on
   1.64.1 move their `@playwright/test` to match, or `playwright install` their own build.
 - **Not added:** tmux, age, per-project Node or Playwright versions, extra apt repositories in

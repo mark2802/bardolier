@@ -18,7 +18,9 @@
  *      The compose file declares it `external` precisely so that Compose does
  *      not claim a volume every android project shares (`images.ts`), which
  *      leaves someone having to make it — and `up` is the only starter.
- *   5. `docker compose up -d`.
+ *   5. Joined networks (§6 Networks): one with other options than recorded is
+ *      refused before step 2; a missing one is created just before step 6.
+ *   6. `docker compose up -d`.
  *
  * Idempotent (§2): `up` on a running project is a no-op success. The CLI never
  * spawns a terminal — `open_shell` only tells the app what the user asked for.
@@ -29,6 +31,7 @@ import { BardolierError } from '../errors.ts'
 import { composeProject, devContainerName, LINK_LABEL, serviceContainerName, stackLinkNetwork } from '../naming.ts'
 import { attachedKeys, CACHE_VOLUME_LABELS, cacheFor, PASSTHROUGH_ENV } from '../compose.ts'
 import { attachedExtraPorts, extraPortNames } from '../extraports.ts'
+import { createMissingNetworks, joinedDifferences, mismatchError } from '../networks.ts'
 import { attachedPackages, derivedImageTag, writeDerivedDockerfile } from '../deps.ts'
 import { ARCHETYPE_APP_PORT } from '../model/archetype.ts'
 import { IMAGE_PLATFORM } from '../images.ts'
@@ -194,6 +197,9 @@ export async function runUp(ctx: Context, request: UpRequest): Promise<UpOutput>
   const alreadyRunning = before.state === 'running'
 
   if (!alreadyRunning) {
+    // A joined network that exists with other options is refused before anything starts.
+    const differences = await joinedDifferences(ctx, manifest)
+    if (differences.length > 0) throw mismatchError(manifest.name, differences)
     await ensureDepsImage(ctx, manifest)
     await validatePorts(ctx, manifest, before.runningServices, before.devRunning)
     const cache = cacheFor(manifest)
@@ -203,6 +209,7 @@ export async function runUp(ctx: Context, request: UpRequest): Promise<UpOutput>
       if (manifest.stacks?.[stack]?.linked !== true) continue
       await ctx.docker.ensureNetwork(stackLinkNetwork(manifest.name, stack), { [LINK_LABEL]: `${manifest.name}/${stack}` })
     }
+    await createMissingNetworks(ctx, manifest)
     await ctx.docker.composeUp({
       file: composePath(dir),
       project: composeProject(manifest.name),

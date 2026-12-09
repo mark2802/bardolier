@@ -84,6 +84,21 @@ export function orderManifest(manifest: ProjectManifest): Record<string, unknown
     }
     ordered.stacks = sorted
   }
+  const networks = manifest.networks ?? {}
+  const networkNames = Object.keys(networks).sort()
+  if (networkNames.length > 0) {
+    const sorted: Record<string, unknown> = {}
+    for (const name of networkNames) {
+      const entry = networks[name] ?? {}
+      const aliases = [...new Set(entry.aliases ?? [])].sort()
+      sorted[name] = {
+        ...(entry.internal === true ? { internal: true } : {}),
+        ...(entry.subnet === undefined ? {} : { subnet: entry.subnet }),
+        ...(aliases.length > 0 ? { aliases } : {}),
+      }
+    }
+    ordered.networks = sorted
+  }
   ordered.created = manifest.created
   return ordered
 }

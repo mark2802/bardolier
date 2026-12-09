@@ -142,6 +142,23 @@ export function linkNetworks(manifest: ProjectManifest): string[] {
     .map((name) => stackLinkNetwork(manifest.name, name))
 }
 
+/** Joined outside networks (§6 Networks), sorted by name. */
+function joined(manifest: ProjectManifest): string[] {
+  return Object.keys(manifest.networks ?? {}).sort()
+}
+
+function devNetworks(manifest: ProjectManifest, links: readonly string[]): ComposeService {
+  const outside = joined(manifest)
+  if (outside.length === 0) return links.length > 0 ? { networks: ['default', ...links] } : {}
+  const networks: Record<string, unknown> = { default: {} }
+  for (const link of links) networks[link] = {}
+  for (const name of outside) {
+    const aliases = manifest.networks?.[name]?.aliases ?? []
+    networks[name] = aliases.length > 0 ? { aliases: [...aliases] } : {}
+  }
+  return { networks }
+}
+
 function devService(manifest: ProjectManifest): ComposeService {
   // Present only when the base image is pinned (`bardolier-and`, whose SDK tools
   // are x86_64-only): the key is absent otherwise, so no existing project's
@@ -192,8 +209,9 @@ function devService(manifest: ProjectManifest): ComposeService {
     // round — their host port is a debugging tap and the app inside talks to
     // them by service name (§5).
     ...(ports.length > 0 ? { ports } : {}),
-    // Absent unless a stack is linked, so no other project's file changes.
-    ...(links.length > 0 ? { networks: ['default', ...links] } : {}),
+    // Absent unless a stack is linked or a network joined, so no other project's file
+    // changes; the map form only when a joined network needs it for `aliases`.
+    ...devNetworks(manifest, links),
     labels: {
       [LABEL_PROJECT]: manifest.name,
       [LABEL_ROLE]: 'dev',
@@ -276,8 +294,9 @@ export function composeDocument({ manifest, catalogue }: ComposeInput): Record<s
   }
   if (Object.keys(volumes).length > 0) document.volumes = volumes
   // Made by `up`/`stack up`, never by Compose, so either side can start first.
-  const links = linkNetworks(manifest)
-  if (links.length > 0) document.networks = Object.fromEntries(links.map((link) => [link, { name: link, external: true }]))
+  // Joined networks are the outside project's; `up` creates one only if it is missing.
+  const external = [...linkNetworks(manifest), ...joined(manifest)]
+  if (external.length > 0) document.networks = Object.fromEntries(external.map((n) => [n, { name: n, external: true }]))
   return document
 }
 

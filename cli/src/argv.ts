@@ -8,7 +8,7 @@
 import { BardolierError } from './errors.ts'
 import type { CommandNode } from './commands/registry.ts'
 
-export type ParsedFlags = Record<string, string | boolean>
+export type ParsedFlags = Record<string, string | boolean | string[]>
 
 export type Parsed = {
   readonly args: string[]
@@ -95,7 +95,10 @@ export function parse(tokens: readonly string[], command: CommandNode | null): P
       value = next
       i += 1
     }
-    flags[key] = value
+    if (spec.repeat) {
+      const seen = flags[key]
+      flags[key] = [...(Array.isArray(seen) ? seen : []), value]
+    } else flags[key] = value
   }
 
   return { args, flags, json, help, version }

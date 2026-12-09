@@ -79,7 +79,7 @@ it does not inline `env_file` values, while plain `config` does).
 **Changes to the plan:**
 - **A separate network is not isolation.** From an unconnected container, `host.docker.internal`
   reached the stack's published ports, *including one bound to `127.0.0.1`*. A stack that must be
-  unreachable (evhub's real data) must publish no ports, or rely on credentials the dev container
+  unreachable (real data, say) must publish no ports, or rely on credentials the dev container
   lacks. `stack add` and `status` should say which ports the dev container can reach.
 - Anything a stack resolves against the work dir (`env_file`, relative binds) is readable by the
   agent. `stack add` lists those, and a host-only secrets file must sit outside `work/`.

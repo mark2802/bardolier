@@ -60,6 +60,8 @@ export type CloneOutput = NewOutput & {
   bytes_copied: number
   /** The source's stacks left behind: a shape clone copies no `work/` for their paths to resolve into. Additive (phase 44). */
   stacks_skipped?: string[]
+  /** `<network>/<alias>` for each of the source's network aliases a clone does not take (§6 Networks). Absent = none. */
+  aliases_dropped?: string[]
 }
 
 /** What `up` published. Mirrors the §7 service fields the app needs immediately. */

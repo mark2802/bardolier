@@ -251,6 +251,7 @@ export function envMd(manifest: ProjectManifest, services: readonly EnvService[]
   const extras = manifest.extra_packages ?? []
   const appPort = ARCHETYPE_APP_PORT[archetype]
   const extraPorts = Object.entries(manifest.extra_ports ?? {}).sort(([a], [b]) => a.localeCompare(b))
+  const networks = Object.entries(manifest.networks ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
 
   const out: string[] = [`# Environment — ${name}`, '']
   out.push(
@@ -288,6 +289,7 @@ export function envMd(manifest: ProjectManifest, services: readonly EnvService[]
       : []),
     ...(extraPorts.length > 0 ? ['- Extra ports (below) are published for a host-side client.'] : []),
     '- Stacks: a linked stack’s services are reached by name; an unlinked stack’s through `host.docker.internal:<published port>`.',
+    ...(networks.length > 0 ? ['- Joined networks (below): names there belong to an outside stack, reached by name on that network.'] : []),
     '',
   )
   if (services.length > 0) {
@@ -302,6 +304,30 @@ export function envMd(manifest: ProjectManifest, services: readonly EnvService[]
     out.push('None attached.')
   }
   out.push('')
+
+  if (networks.length > 0) {
+    out.push(
+      '## Joined networks',
+      '',
+      'The container also joins these Docker networks. They belong to an outside stack, which may be down: a name that',
+      'does not resolve there is that stack not running, not a broken environment.',
+      '',
+      '| Network | Internal | Subnet | This container’s aliases |',
+      '| --- | --- | --- | --- |',
+    )
+    for (const [network, entry] of networks) {
+      const aliases = (entry.aliases ?? []).map((a) => `\`${a}\``).join(', ') || '—'
+      out.push(`| \`${network}\` | ${entry.internal === true ? 'yes' : 'no'} | ${entry.subnet === undefined ? 'any' : `\`${entry.subnet}\``} | ${aliases} |`)
+    }
+    out.push(
+      '',
+      '- `dev` is ambiguous there: every bardolier dev container on the network answers to it. Other containers should use an alias.',
+      '- The outside stack’s service names are not checked against this project’s; don’t reuse one of them here.',
+      '- An internal network has no gateway; the internet stays reachable through the project’s own network.',
+      '- Joining is not isolation: on Docker Desktop any container reaches the host’s published ports through `host.docker.internal`.',
+      '',
+    )
+  }
 
   if (appPort !== undefined || extraPorts.length > 0) {
     out.push('## Ports published to the host', '')

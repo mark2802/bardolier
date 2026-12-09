@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bardolier.local/schema/network-list.schema.json",
+  "title": "bardolier network list output",
+  "description": "The networks a project's dev container joins, and whether each exists and matches its entry. cli-spec.md §6 (Networks).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["project", "networks"],
+  "properties": {
+    "project": { "type": "string", "minLength": 1 },
+    "networks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "internal", "subnet", "aliases", "exists", "matches", "differences"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "internal": { "type": "boolean" },
+          "subnet": { "type": ["string", "null"], "description": "Null means Docker picks one." },
+          "aliases": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+          "exists": { "type": ["boolean", "null"], "description": "Null when Docker is unavailable." },
+          "matches": { "type": ["boolean", "null"], "description": "Null unless the network exists." },
+          "differences": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["option", "recorded", "actual"],
+              "properties": {
+                "option": { "type": "string", "enum": ["internal", "subnet"] },
+                "recorded": { "type": "string" },
+                "actual": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

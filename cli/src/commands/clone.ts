@@ -104,6 +104,17 @@ export async function runClone(ctx: Context, request: CloneRequest): Promise<Clo
   const workFolder = request.withContent ? from.work_folder : name
   if (workFolder !== undefined) manifest.work_folder = workFolder
   if (from.extra_packages && from.extra_packages.length > 0) manifest.extra_packages = [...from.extra_packages]
+  // Joined networks travel; their aliases would answer to the same name twice on the network.
+  const aliasesDropped: string[] = []
+  const fromNetworks = Object.keys(from.networks ?? {}).sort()
+  if (fromNetworks.length > 0) {
+    manifest.networks = {}
+    for (const network of fromNetworks) {
+      const { aliases, ...options } = from.networks?.[network] ?? {}
+      manifest.networks[network] = options
+      for (const alias of aliases ?? []) aliasesDropped.push(`${network}/${alias}`)
+    }
+  }
 
   // NO HOST PORT IS COPIED. Each is allocated fresh, in the order `new` uses —
   // the dev server first, so it is in the taken set before any service is
@@ -230,6 +241,7 @@ export async function runClone(ctx: Context, request: CloneRequest): Promise<Clo
     with_content: request.withContent,
     bytes_copied: staged.bytes,
     stacks_skipped: request.withContent ? [] : stackNames,
+    ...(aliasesDropped.length > 0 ? { aliases_dropped: aliasesDropped } : {}),
     ...(degraded.length > 0 ? { degraded_roots: degraded } : {}),
   }
 }
@@ -247,6 +259,9 @@ export function renderClone(output: CloneOutput): string[] {
   if (output.seeded.length > 0) lines.push(`  seeded:   ${output.seeded.join(', ')}`)
   if (output.stacks_skipped && output.stacks_skipped.length > 0) {
     lines.push(`  stacks:   not copied (${output.stacks_skipped.join(', ')}) — pass --with-content to bring them`)
+  }
+  if (output.aliases_dropped && output.aliases_dropped.length > 0) {
+    lines.push(`  networks: aliases not copied (${output.aliases_dropped.join(', ')}) — give the clone its own with \`bardolier network join\``)
   }
   if (output.services.length > 0) {
     lines.push('  services:')

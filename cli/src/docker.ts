@@ -142,6 +142,20 @@ export type BuildRequest = {
 }
 
 /** What `docker image inspect` says about one image. */
+/** What `network create` is given for a joined network (§6 Networks). */
+export type NetworkOptions = {
+  readonly internal: boolean
+  /** Null = let Docker pick. */
+  readonly subnet: string | null
+}
+
+/** A network's options as `network inspect` reports them. */
+export type NetworkInfo = {
+  readonly internal: boolean
+  /** IPAM subnets, sorted. */
+  readonly subnets: readonly string[]
+}
+
 export type ImageInfo = {
   /** `sha256:…`, the image ID. */
   readonly id: string
@@ -210,6 +224,10 @@ export type Docker = {
   labelledImages(label: string): Promise<readonly string[]>
   /** Create a network if it is not there yet (a linked stack's, §6 Stacks). */
   ensureNetwork(name: string, labels: Readonly<Record<string, string>>): Promise<void>
+  /** A network's options as Docker reports them, or null when there is none by that name (§6 Networks). */
+  inspectNetwork(name: string): Promise<NetworkInfo | null>
+  /** `docker network create` with exactly these options and no labels, so no sweep can ever match it. */
+  createNetwork(name: string, options: NetworkOptions): Promise<void>
   /** `docker network rm`; true when it is gone, false when Docker refuses (a container is still attached). */
   removeNetwork(name: string): Promise<boolean>
   /** Names of networks carrying this label key. */
@@ -623,6 +641,24 @@ export function createDocker(runner: DockerRunner = execDocker()): Docker {
       const args: string[] = ['network', 'create']
       for (const key of Object.keys(labels).sort()) args.push('--label', `${key}=${labels[key]}`)
       args.push(name)
+      await ok(args, `create network ${name}`)
+    },
+
+    async inspectNetwork(name) {
+      const result = await runner(['network', 'inspect', '--format', '{{json .}}', name])
+      if (result.code !== 0) return null
+      const row = parseJsonLines(result.stdout)[0]
+      if (!row) return null
+      const ipam = row['IPAM']
+      const config = ipam && typeof ipam === 'object' ? (ipam as Record<string, unknown>)['Config'] : null
+      const subnets = Array.isArray(config)
+        ? config.map((c) => (c && typeof c === 'object' ? (c as Record<string, unknown>)['Subnet'] : null)).filter((x): x is string => typeof x === 'string')
+        : []
+      return { internal: row['Internal'] === true, subnets: subnets.sort() }
+    },
+
+    async createNetwork(name, options) {
+      const args = ['network', 'create', ...(options.internal ? ['--internal'] : []), ...(options.subnet ? ['--subnet', options.subnet] : []), name]
       await ok(args, `create network ${name}`)
     },
 
