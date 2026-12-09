@@ -185,6 +185,15 @@ to host, installed as a standalone binary on a system path rather than under
 ripgrep, jq, curl, make — `env.md` lists the full package set, read from the Dockerfile) and **zsh with oh-my-zsh** (the interactive shell: pinned commit under
 `/usr/local/share`, global `/etc/zsh/zshrc`, history in `$HOME`). Versions: §6, Images.
 
+`bardolier-web` is **Node 26 on Debian trixie** (`node:<NODE_VERSION>-trixie-slim`, pinned by
+major). It adds **Corepack** (pinned `COREPACK_VERSION`, enabled in the npm-global prefix), so a
+`packageManager` field selects pnpm or yarn, downloaded into `$HOME` without a prompt. It adds the
+**PGDG apt source** with a fingerprint-checked key scoped by `signed-by`, and installs nothing from
+it: `deps add <p> postgresql-client-18` reaches a newer client than trixie's 17, and a plain
+`postgresql-client` resolves to PGDG's newest major. `$HOME/.local/bin`
+is appended to the **end** of `PATH`, so a tool installed there runs from any shell and never
+shadows the image's `claude`.
+
 `bardolier-web` also carries **Playwright with headless Chromium** (pinned `PLAYWRIGHT_VERSION`,
 browsers in `/opt/ms-playwright`, system libraries included — there is no sudo to add them
 later). A project's `@playwright/test` should pin the same version; the dev user owns the

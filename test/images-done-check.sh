@@ -444,6 +444,37 @@ if [ -n "$CONTAINER" ]; then
     bad "headed chromium (xvfb-run) failed in the web container"
   fi
 
+  # Phase 47: trixie, Node 26, Corepack, the PGDG source, ~/.local/bin last on PATH.
+  # sh -c, not in_c: Debian's /etc/profile resets PATH for `bash -l`, dropping npm-global.
+  in_sh() { docker exec "$CONTAINER" sh -c "$1"; }
+  pin() { sed -n "s/^ARG $1=//p" cli/images/bardolier-web/Dockerfile; }
+  in_sh '. /etc/os-release && [ "$VERSION_CODENAME" = trixie ]' && ok "the web base is Debian trixie" || bad "/etc/os-release is not trixie"
+  NODEV="$(in_sh 'node --version' 2>&1)"
+  case "$NODEV" in v26.*) ok "node is $NODEV" ;; *) bad "node is '$NODEV', not v26.x" ;; esac
+  COREV="$(in_sh 'corepack --version' 2>&1)"
+  [ "$COREV" = "$(pin COREPACK_VERSION)" ] && ok "corepack is the pin, $COREV" || bad "corepack is '$COREV', not $(pin COREPACK_VERSION)"
+  PWV="$(in_sh 'playwright --version' 2>&1)"
+  [ "$PWV" = "Version $(pin PLAYWRIGHT_VERSION)" ] && ok "playwright is the pin ($PWV)" || bad "playwright is '$PWV', not $(pin PLAYWRIGHT_VERSION)"
+  if in_sh 'mkdir -p /work/pm && cd /work/pm && echo "{\"packageManager\":\"pnpm@10.24.0\"}" > package.json && pnpm --version' 2>&1 | grep -qx '10.24.0'; then
+    ok "pnpm resolves from a packageManager field, with no prompt"
+  else
+    bad "pnpm did not resolve from packageManager: pnpm@10.24.0"
+  fi
+  in_sh 'test -d "$HOME/.cache/node/corepack"' && ok "Corepack's download landed in \$HOME" || bad "no Corepack cache under \$HOME"
+  in_sh '! command -v psql' >/dev/null 2>&1 && ok "no psql in the base" || bad "psql is installed in the base image"
+  # Captured first: under pipefail, grep -q closing the pipe early would fail the pipeline.
+  POLICY="$(docker run --rm -u 0 --entrypoint sh bardolier-web:latest -c 'apt-get update -qq >/dev/null && apt-cache policy postgresql-client-18' 2>&1)"
+  if grep -q 'apt.postgresql.org.*trixie-pgdg' <<<"$POLICY"; then
+    ok "postgresql-client-18 has a PGDG candidate"
+  else
+    bad "postgresql-client-18 has no candidate from trixie-pgdg"
+  fi
+  docker exec "$CONTAINER" sh -c 'mkdir -p "$HOME/.local/bin" && printf "#!/bin/sh\necho local-ok\n" > "$HOME/.local/bin/p47-tool" && chmod +x "$HOME/.local/bin/p47-tool" && cp "$HOME/.local/bin/p47-tool" "$HOME/.local/bin/claude"'
+  [ "$(docker exec "$CONTAINER" sh -c p47-tool 2>&1)" = local-ok ] && ok "a tool in \$HOME/.local/bin runs from docker exec … sh -c" || bad "\$HOME/.local/bin is not on PATH for sh -c"
+  CLAUDE_AT="$(docker exec "$CONTAINER" sh -c 'command -v claude' 2>&1)"
+  [ "$CLAUDE_AT" = /usr/local/bin/claude ] && ok "the image's claude wins over a copy in \$HOME/.local/bin" || bad "command -v claude is '$CLAUDE_AT'"
+  docker exec "$CONTAINER" sh -c 'rm -f "$HOME/.local/bin/p47-tool" "$HOME/.local/bin/claude"; rm -rf /work/pm'
+
   # zsh really starts for the dev user (the argv tests only compare strings).
   if in_c 'test ! -e ~/.zshrc'; then
     ZSH_OUT="$(docker exec "$CONTAINER" zsh -ic 'print -r -- "$(id -u):$ZSH:${+functions[omz]}"' </dev/null 2>&1)"
@@ -513,6 +544,38 @@ if [ -n "$CONTAINER" ]; then
 fi
 
 $BARDOLIER down pybits >/dev/null 2>&1 || true
+
+# Phase 47: the package sets existing projects declare build on the new base.
+# postgresql-client-18 alone first: with the plain metapackage beside it,
+# pg_wrapper would run PGDG's newest major instead.
+DERIVED_TAGS=()
+derived() { # derived <label> <package...> — declare, up, and say whether it built
+  local label="$1"; shift
+  if $BARDOLIER deps add pybits "$@" >/dev/null 2>&1 && $BARDOLIER up pybits --no-shell >"$TMP/derived.log" 2>&1; then
+    ok "a derived image of $label builds on the new base"
+    DERIVED_TAGS+=("$(docker inspect -f '{{.Config.Image}}' "$CONTAINER" 2>/dev/null)")
+  else
+    bad "the derived image of $label did not build:"
+    tail -5 "$TMP/derived.log" | sed 's/^/      /'
+    return 1
+  fi
+}
+if derived "postgresql-client-18" postgresql-client-18; then
+  PGD="$(docker exec "$CONTAINER" pg_dump --version 2>&1)"
+  case "$PGD" in *" 18."*) ok "pg_dump is 18: $PGD" ;; *) bad "pg_dump --version is '$PGD', not 18" ;; esac
+fi
+$BARDOLIER down pybits >/dev/null 2>&1 || true
+$BARDOLIER deps remove pybits postgresql-client-18 >/dev/null 2>&1 || bad "deps remove pybits failed"
+if [ "${IMAGES_QUICK:-0}" = "1" ]; then
+  skip "IMAGES_QUICK=1 — skipped the existing projects' package sets (chromium is large)"
+else
+  derived "16fit's and cookiegate's sets" postgresql-client chromium python3 python3-pip
+  $BARDOLIER down pybits >/dev/null 2>&1 || true
+  $BARDOLIER deps remove pybits postgresql-client chromium python3 python3-pip >/dev/null 2>&1 || bad "deps remove pybits failed"
+fi
+
+# Derived images are gigabytes each and nothing reuses this check's.
+if [ "${#DERIVED_TAGS[@]}" -gt 0 ]; then docker rmi "${DERIVED_TAGS[@]}" >/dev/null 2>&1 || true; fi
 
 # ── 8. `update` (phase 41) ────────────────────────────────────────────────────
 head "8. update: a running project keeps its image, the next start takes the new one"

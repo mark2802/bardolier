@@ -343,6 +343,7 @@ describe('the mobile images encode the host/container boundary (CLAUDE.md)', () 
     // the same determinism rule the compose file is held to (§9).
     assert.match(dockerfile('bardolier-web'), /ARG NODE_VERSION=\d/)
     assert.match(dockerfile('bardolier-web'), /ARG PLAYWRIGHT_VERSION=\d/)
+    assert.match(dockerfile('bardolier-web'), /ARG COREPACK_VERSION=\d/)
     assert.match(dockerfile('bardolier-web'), /playwright install --with-deps chromium/)
     assert.match(dockerfile('bardolier-ios'), /ARG SWIFT_VERSION=\d/)
     assert.match(dockerfile('bardolier-ios'), /ARG SWIFTLINT_VERSION=\d/)
@@ -353,6 +354,12 @@ describe('the mobile images encode the host/container boundary (CLAUDE.md)', () 
   })
 
   test('the seeded env.md steers the agent the same way the image does (§10)', () => {
+    const web = seededFiles(manifest('myweb', { work_folder: 'myweb' }), []).find((file) => file.name.endsWith('docs/env.md'))?.contents ?? ''
+    assert.match(web, /^- Node\.js: \d+$/m, 'env.md reads the Node pin from the Dockerfile')
+    assert.match(web, /^- Corepack: \d+\.\d+\.\d+$/m)
+    assert.match(web, /trixie/)
+    assert.match(web, /~\/\.local\/bin/)
+
     const ios = seededFiles(manifest('myapp', { archetype: 'ios', base_image: 'bardolier-ios', work_folder: 'myapp' }), []).find((file) => file.name.endsWith('docs/env.md'))?.contents ?? ''
     assert.match(ios, /xcodebuild/, 'the ios note must name the command it is forbidding')
     assert.match(ios, /swiftlint/, 'and what the container CAN do instead')

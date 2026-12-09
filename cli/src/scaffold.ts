@@ -67,13 +67,22 @@ const BOUNDARY: Readonly<Record<Archetype, string>> = {
 }
 
 const BASE_OS: Readonly<Record<string, string>> = {
-  'bardolier-web': 'Debian 12 (bookworm-slim) on the official `node` image',
+  'bardolier-web': 'Debian 13 (trixie-slim) on the official `node` image',
   'bardolier-ios': 'Ubuntu 24.04 (noble) on the official `swift` image',
   'bardolier-and': 'Ubuntu 24.04 (noble) on the official `eclipse-temurin` JDK image (linux/amd64)',
 }
 
+/** What a base image adds to `PATH` or the package managers, beyond its pinned versions. */
+const IMAGE_NOTES: Readonly<Record<string, readonly string[]>> = {
+  'bardolier-web': [
+    '- Corepack is enabled: a `packageManager` field in `package.json` selects pnpm or yarn, downloaded into `$HOME`.',
+    '- `~/.local/bin` is last on `PATH`: a tool installed there persists and runs from any shell.',
+  ],
+}
+
 const TOOL_LABEL: Readonly<Record<string, string>> = {
   NODE_VERSION: 'Node.js',
+  COREPACK_VERSION: 'Corepack',
   UV_VERSION: 'uv (manages Python installs; no system Python)',
   PLAYWRIGHT_VERSION: 'Playwright (Chromium only)',
   SWIFT_VERSION: 'Swift',
@@ -250,6 +259,7 @@ export function envMd(manifest: ProjectManifest, services: readonly EnvService[]
     ...toolchain,
     ...(kit.length > 0 ? [`- OS packages: ${kit.join(', ')}`] : []),
     ...(extras.length > 0 ? [`- Extra apt packages: ${extras.join(', ')}`] : []),
+    ...(IMAGE_NOTES[manifest.base_image] ?? []),
     '',
     'There is no sudo, and a package installed by hand is lost when the container is recreated: ask the human to add an OS package the project needs to the image.',
     '',

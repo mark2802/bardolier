@@ -7,8 +7,8 @@
 # Deliberately toolchain-only: services (Postgres, Redis, …) are SHARED official
 # images attached per project, never baked in here (CLAUDE.md, disk frugality).
 
-ARG NODE_VERSION=22
-FROM node:${NODE_VERSION}-bookworm-slim
+ARG NODE_VERSION=26
+FROM node:${NODE_VERSION}-trixie-slim
 
 # 501:20 is the macOS default (first user, `staff`) — the common case, and only
 # a default: `bardolier build` always passes the real values.
@@ -165,7 +165,18 @@ ENV UV_PYTHON_INSTALL_DIR=/cache/uv/python
 # works in the container without sudo.
 ENV NPM_CONFIG_PREFIX=/usr/local/npm-global
 ENV PATH=${NPM_CONFIG_PREFIX}/bin:$PATH
-RUN mkdir -p ${NPM_CONFIG_PREFIX} && chown -R "${HOST_UID}:${HOST_GID}" ${NPM_CONFIG_PREFIX}
+
+# Corepack, which Node 26 no longer bundles: its shims in the npm-global prefix let
+# a project's `packageManager` field pick pnpm or yarn. Downloads go to $HOME, so
+# they survive `down`; no prompt, so an unattended agent never stalls on one.
+ARG COREPACK_VERSION=0.37.0
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+RUN set -eux; \
+    mkdir -p ${NPM_CONFIG_PREFIX}; \
+    npm install -g "corepack@${COREPACK_VERSION}"; \
+    corepack enable; \
+    chown -R "${HOST_UID}:${HOST_GID}" ${NPM_CONFIG_PREFIX}; \
+    rm -rf /root/.npm
 
 # Playwright + headless Chromium for browser testing. Chromium lives in the image
 # (/opt/ms-playwright, outside $HOME and /cache), because its system libraries must
@@ -173,7 +184,7 @@ RUN mkdir -p ${NPM_CONFIG_PREFIX} && chown -R "${HOST_UID}:${HOST_GID}" ${NPM_CO
 # `@playwright/test` must pin THIS version, or it looks for a browser revision that
 # is not installed (the dev user owns the directory, so a mismatched project can
 # still `playwright install` its own revision). Chromium only: firefox/webkit are ~400MB more on every web image.
-ARG PLAYWRIGHT_VERSION=1.64.1
+ARG PLAYWRIGHT_VERSION=1.65.1
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
 RUN set -eux; \
     npm install -g "playwright@${PLAYWRIGHT_VERSION}"; \
@@ -181,6 +192,25 @@ RUN set -eux; \
     apt-get update; apt-get install -y --no-install-recommends xauth; \
     chown -R "${HOST_UID}:${HOST_GID}" "${PLAYWRIGHT_BROWSERS_PATH}" "${NPM_CONFIG_PREFIX}"; \
     rm -rf /var/lib/apt/lists/* /root/.npm
+
+# The PGDG apt source, so `deps add <p> postgresql-client-18` reaches a newer
+# client than the distribution's. Nothing is installed from it here. The key must
+# match the fingerprint postgresql.org publishes, and signed-by trusts it for this
+# source only. gnupg is needed just for that check.
+RUN set -eux; \
+    fingerprint=B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8; \
+    apt-get update; apt-get install -y --no-install-recommends gnupg; \
+    curl -fsSL -o /usr/share/keyrings/pgdg.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc; \
+    export GNUPGHOME="$(mktemp -d)"; \
+    got="$(gpg --show-keys --with-colons /usr/share/keyrings/pgdg.asc | awk -F: '$1 == "pub" { p = 1; next } $1 == "fpr" && p { print $10; p = 0 }')"; \
+    [ "${got}" = "${fingerprint}" ] || { echo "PGDG key fingerprint is '${got}', expected ${fingerprint}" >&2; exit 1; }; \
+    rm -rf "${GNUPGHOME}"; \
+    . /etc/os-release; \
+    printf '%s\n' 'Types: deb' 'URIs: https://apt.postgresql.org/pub/repos/apt' \
+      "Suites: ${VERSION_CODENAME}-pgdg" 'Components: main' 'Signed-By: /usr/share/keyrings/pgdg.asc' \
+      > /etc/apt/sources.list.d/pgdg.sources; \
+    apt-get purge -y --auto-remove gnupg; \
+    rm -rf /var/lib/apt/lists/*
 
 # A PERSISTENT HOME, at a path the compose file can name.
 #
@@ -205,6 +235,8 @@ RUN set -eux; \
 # create it as the Mac user (cli/src/layout.ts) precisely so Docker does not
 # create it as root; there is no sudo in here to fix it afterwards.
 ENV HOME=/state/home
+# Last, so the image's own tools (claude above all) win over a stale copy in home.
+ENV PATH=${PATH}:${HOME}/.local/bin
 # The passwd entry moves too: ssh expands `~` from getpwuid, not $HOME, so a
 # key left at $HOME/.ssh is invisible to it while pw_dir is the useradd default.
 RUN mkdir -p /state/home && chown -R "${HOST_UID}:${HOST_GID}" /state \
