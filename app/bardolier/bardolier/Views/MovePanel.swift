@@ -90,7 +90,12 @@ struct MovePanel: View {
     /// hatch the way `clone --with-content` has, so the whole action explains
     /// itself rather than one control inside it (§11).
     private var moveBlockedReason: String? {
-        (sourceProject?.state.isUp ?? false) ? "Stop \(project) to move it." : nil
+        guard let source = sourceProject else { return nil }
+        if source.state.isUp { return "Stop \(project) to move it." }
+        if !source.upStacks.isEmpty {
+            return "Stop \(project)’s running stacks (\(source.upStacks.map(\.name).joined(separator: ", "))) to move it."
+        }
+        return nil
     }
 
     private var canMove: Bool {

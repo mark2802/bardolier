@@ -88,6 +88,11 @@ nonisolated struct BardolierErrorCode: BardolierToken {
         case .releaseLookupFailed: return "Couldn’t reach the Claude Code release server."
         case .stackRunning: return "Stop the project’s stacks first."
         case .projectHasStacks: return "Remove the project’s stacks first."
+        case .stackExists: return "That project already has a stack with that name."
+        case .stackNotFound: return "That stack isn’t there any more."
+        case .stackPartial: return "The stack didn’t fully start."
+        // STACK_INVALID: the CLI's message names each clash or problem and its
+        // fix, which no short line can replace.
         // INVALID_ARGUMENT, NOT_IMPLEMENTED and INTERNAL_ERROR are bugs in the
         // app's own invocation or in the CLI; the CLI's message is the useful
         // text, so don't paper over it.
@@ -133,6 +138,10 @@ nonisolated struct BardolierErrorDetails: Codable, Hashable, Sendable {
     let state: ProjectState?
     /// ROOT_UNREADABLE, PROJECT_AMBIGUOUS: the configured root name(s) concerned.
     let roots: [String]?
+    /// STACK_RUNNING: `<project>/<stack>` for each stack that blocked it.
+    let stacks: [String]?
+    /// STACK_PARTIAL: the services that did not come up.
+    let failedServices: [String]?
 
     /// Every field defaults to absent, because every field IS usually absent:
     /// a code carries the one or two details it has and nothing else. Spelled
@@ -148,7 +157,9 @@ nonisolated struct BardolierErrorDetails: Codable, Hashable, Sendable {
         volume: String? = nil,
         container: String? = nil,
         state: ProjectState? = nil,
-        roots: [String]? = nil
+        roots: [String]? = nil,
+        stacks: [String]? = nil,
+        failedServices: [String]? = nil
     ) {
         self.holders = holders
         self.reason = reason
@@ -160,6 +171,8 @@ nonisolated struct BardolierErrorDetails: Codable, Hashable, Sendable {
         self.container = container
         self.state = state
         self.roots = roots
+        self.stacks = stacks
+        self.failedServices = failedServices
     }
 }
 
@@ -196,6 +209,12 @@ nonisolated enum BardolierFailure: Error, Sendable {
         return []
     }
 
+    /// STACK_RUNNING's `<project>/<stack>` list, or empty.
+    var runningStacks: [String] {
+        if case .cli(let body) = self, body.code == .stackRunning { return body.details?.stacks ?? [] }
+        return []
+    }
+
     /// `details.reason`, when the CLI gave one. EJECT_BLOCKED uses it to say
     /// WHICH kind of refusal this is, which is the difference between an offer
     /// to stop the Docker engine and an instruction to quit an editor.
@@ -220,6 +239,10 @@ nonisolated extension BardolierFailure: LocalizedError {
     /// The one place a failure becomes words on screen. Never a stack trace.
     var errorDescription: String? {
         switch self {
+        case .cli(let body) where body.code == .stackRunning && !(body.details?.stacks ?? []).isEmpty:
+            return "Stop these stacks first: \(body.details!.stacks!.joined(separator: ", "))."
+        case .cli(let body) where body.code == .stackPartial && !(body.details?.failedServices ?? []).isEmpty:
+            return "The stack didn’t fully start: \(body.details!.failedServices!.joined(separator: ", ")) failed."
         case .cli(let body):
             return body.code.shortMessage ?? body.message
         case .executableNotFound(let searched):

@@ -82,10 +82,14 @@ nonisolated enum EjectPhase: Equatable, Sendable {
     case notApplicable(message: String)
     /// Something else went wrong — the SSD already gone, Docker refusing.
     case failed(message: String)
+    /// STACK_RUNNING: `down-all`/`eject` stop no stack unasked (phase 44).
+    /// The panel names them and offers `--stacks`; the user's click is the
+    /// consent, as with stopping the Docker engine.
+    case stacksRunning(stacks: [String], message: String)
 
     var isBlocked: Bool {
         switch self {
-        case .blocked, .blockedByDocker: return true
+        case .blocked, .blockedByDocker, .stacksRunning: return true
         case .ejectedAll(let results, _): return results.contains { !$0.ejected }
         default: return false
         }
@@ -452,12 +456,66 @@ final class BardolierStore: ObservableObject {
         }
     }
 
-    func stop(project name: String) async {
-        let result = await perform("Stopping \(name)") { client in
-            try await client.down(project: name)
+    /// `stacks` is `Stop with stacks` (`down --stacks`); plain Stop leaves
+    /// the project's stacks running, the CLI's default.
+    func stop(project name: String, stacks: Bool = false) async {
+        let result = await perform(stacks ? "Stopping \(name) and its stacks" : "Stopping \(name)") { client in
+            try await client.down(project: name, stacks: stacks)
         }
         guard let result else { return }
-        notice = result.wasRunning ? "\(name) stopped. Its data is untouched." : "\(name) was already stopped."
+        let stopped = Self.stoppedStacksNote(result.stoppedStacks)
+        notice = (result.wasRunning ? "\(name) stopped. Its data is untouched." : "\(name) was already stopped.") + stopped
+    }
+
+    // MARK: Stacks (app-spec.md §6.1). Add and update stay in the terminal.
+
+    func stackUp(project: String, stack: String) async {
+        let result = await perform("Starting stack \(stack)") { client in
+            try await client.stackUp(project: project, stack: stack)
+        }
+        guard let result else { return }
+        let ports = result.ports.map { "\($0.service) :\($0.hostPort)" }.joined(separator: ", ")
+        let head = result.alreadyRunning ? "Stack \(stack) was already running" : "Stack \(stack) is up"
+        notice = ports.isEmpty ? "\(head)." : "\(head) — \(ports)."
+    }
+
+    func stackDown(project: String, stack: String) async {
+        let result = await perform("Stopping stack \(stack)") { client in
+            try await client.stackDown(project: project, stack: stack)
+        }
+        guard let result else { return }
+        notice = result.alreadyStopped ? "Stack \(stack) was already stopped." : "Stack \(stack) stopped. Its data is untouched."
+    }
+
+    /// Refused while the stack or the dev container runs; the panel disables
+    /// the control with that reason, and a refusal it missed is relayed.
+    func stackLink(project: String, stack: String, off: Bool) async {
+        let result = await perform(off ? "Unlinking stack \(stack)" : "Linking stack \(stack)") { client in
+            try await client.stackLink(project: project, stack: stack, off: off)
+        }
+        guard let result else { return }
+        if !result.changed {
+            notice = result.linked ? "Stack \(stack) was already linked." : "Stack \(stack) was already unlinked."
+        } else {
+            notice = (result.linked ? "Stack \(stack) linked to \(project)" : "Stack \(stack) unlinked from \(project)")
+                + " — takes effect when each next starts."
+        }
+    }
+
+    /// CONFIRM FIRST. Its `volumes/` stays, as an orphan under Reclaim disk.
+    func stackRemove(project: String, stack: String) async {
+        let result = await perform("Removing stack \(stack)") { client in
+            try await client.stackRemove(project: project, stack: stack)
+        }
+        guard let result else { return }
+        let kept = result.kept == nil ? "" : " Its data is kept — reclaim it from Reclaim disk."
+        notice = "Removed stack \(stack).\(kept)"
+    }
+
+    /// " Also stopped stacks a/b, c/d." — or nothing.
+    private static func stoppedStacksNote(_ stacks: [String]?) -> String {
+        guard let stacks, !stacks.isEmpty else { return "" }
+        return " Also stopped stack\(stacks.count == 1 ? "" : "s") \(stacks.joined(separator: ", "))."
     }
 
     /// CONFIRM FIRST — the client passes `--force` (§9). The project's data
@@ -525,6 +583,9 @@ final class BardolierStore: ObservableObject {
         let ports = result.services.map { "\($0.key) :\($0.hostPort)" }.joined(separator: ", ")
         if !ports.isEmpty { parts.append(ports) }
         if result.withContent { parts.append("\(BardolierFormat.bytes(result.bytesCopied)) copied") }
+        if let skipped = result.stacksSkipped, !skipped.isEmpty {
+            parts.append("stacks left behind (they travel only with the content): \(skipped.joined(separator: ", "))")
+        }
         notice = parts.joined(separator: " — ") + "."
         return result
     }
@@ -640,7 +701,9 @@ final class BardolierStore: ObservableObject {
     /// and Retry after a mixed result is this method again unchanged: a root
     /// this call already ejected has unmounted itself out of the next call's
     /// candidates, so a retry only ever revisits what is still stuck.
-    func closeAllAndEject(root: String? = nil, all: Bool = false, stopDocker: Bool = false) async {
+    ///
+    /// `stopStacks` is the user's answer to `.stacksRunning`, never a default.
+    func closeAllAndEject(root: String? = nil, all: Bool = false, stopDocker: Bool = false, stopStacks: Bool = false) async {
         guard !isBusy else { return }
 
         // No configured root is a removable volume: `eject` would only ever
@@ -648,13 +711,21 @@ final class BardolierStore: ObservableObject {
         // anything (cli-spec.md §6) — so routing this through `eject` would
         // leave every project running behind a menu item that says "Close
         // all". Call `down-all` directly instead; there is no eject flow to
-        // land in, so `ejectPhase` stays untouched.
+        // land in, so `ejectPhase` stays untouched unless stacks block it.
         guard anyRootRemovable else {
             let result = await perform("Closing everything") { client in
-                try await client.downAll()
+                try await client.downAll(stacks: stopStacks)
             }
-            guard let result else { return }
-            notice = result.stopped.isEmpty ? "Nothing was running." : "Stopped \(result.stopped.joined(separator: ", "))."
+            guard let result else {
+                if let failure = lastError, failure.code == .stackRunning {
+                    ejectPhase = .stacksRunning(stacks: failure.runningStacks, message: failure.failureReason ?? "Stacks are still running.")
+                    lastError = nil
+                }
+                return
+            }
+            ejectPhase = .ready
+            let stacks = Self.stoppedStacksNote(result.stoppedStacks)
+            notice = (result.stopped.isEmpty ? "No project was running." : "Stopped \(result.stopped.joined(separator: ", ")).") + stacks
             return
         }
 
@@ -662,7 +733,7 @@ final class BardolierStore: ObservableObject {
 
         if all {
             let result = await perform(stopDocker ? "Stopping Docker, then ejecting every disk" : "Ejecting every disk") { client in
-                try await client.ejectAll(stopDocker: stopDocker)
+                try await client.ejectAll(stopDocker: stopDocker, stacks: stopStacks)
             }
 
             if let result {
@@ -675,7 +746,7 @@ final class BardolierStore: ObservableObject {
                 if ejected {
                     let names = result.results.map(\.root).joined(separator: ", ")
                     let stopped = result.stopped.isEmpty ? "" : " Stopped \(result.stopped.joined(separator: ", "))."
-                    notice = "\(names) ejected — safe to unplug.\(stopped)"
+                    notice = "\(names) ejected — safe to unplug.\(stopped)\(Self.stoppedStacksNote(result.stoppedStacks))"
                 }
                 return
             }
@@ -687,6 +758,9 @@ final class BardolierStore: ObservableObject {
             if failure.code == .ejectNotApplicable {
                 ejectPhase = .notApplicable(message: failure.failureReason ?? failure.errorDescription ?? "There’s nothing to eject.")
                 lastError = nil
+            } else if failure.code == .stackRunning {
+                ejectPhase = .stacksRunning(stacks: failure.runningStacks, message: failure.failureReason ?? "Stacks are still running.")
+                lastError = nil
             } else {
                 ejectPhase = .failed(message: failure.errorDescription ?? "The eject didn’t happen.")
             }
@@ -694,7 +768,7 @@ final class BardolierStore: ObservableObject {
         }
 
         let result = await perform(stopDocker ? "Stopping Docker, then ejecting" : "Ejecting") { client in
-            try await client.eject(root: root, stopDocker: stopDocker)
+            try await client.eject(root: root, stopDocker: stopDocker, stacks: stopStacks)
         }
 
         if let result {
@@ -702,7 +776,7 @@ final class BardolierStore: ObservableObject {
             ejectPhase = .ejected(volume: result.volume, stopped: result.stopped)
             let stopped = result.stopped.isEmpty ? "" : " Stopped \(result.stopped.joined(separator: ", "))."
             let engine = result.dockerStopped == true ? " The Docker engine was stopped — start it again before your next Start." : ""
-            notice = "\(result.volume) ejected — safe to unplug.\(stopped)\(engine)"
+            notice = "\(result.volume) ejected — safe to unplug.\(stopped)\(Self.stoppedStacksNote(result.stoppedStacks))\(engine)"
             return
         }
 
@@ -728,6 +802,9 @@ final class BardolierStore: ObservableObject {
             lastError = nil
         } else if failure.code == .ejectNotApplicable {
             ejectPhase = .notApplicable(message: failure.failureReason ?? failure.errorDescription ?? "There’s nothing to eject.")
+            lastError = nil
+        } else if failure.code == .stackRunning {
+            ejectPhase = .stacksRunning(stacks: failure.runningStacks, message: failure.failureReason ?? "Stacks are still running.")
             lastError = nil
         } else {
             ejectPhase = .failed(message: failure.errorDescription ?? "The eject didn’t happen.")

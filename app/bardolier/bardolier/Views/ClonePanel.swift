@@ -142,12 +142,19 @@ struct ClonePanel: View {
     /// The CLI's precondition, mirrored: content can only be copied from a
     /// stopped project, because a `data/` copied out from under a running
     /// Postgres is a torn one.
+    /// Running stacks block it too (`STACK_RUNNING`); stacks travel only
+    /// with the content.
     private var canCopyContent: Bool {
-        sourceProject.map { !$0.state.isUp } ?? true
+        sourceProject.map { !$0.state.isUp && $0.upStacks.isEmpty } ?? true
     }
 
     private var contentBlockedReason: String? {
-        canCopyContent ? nil : "Stop \(source) to copy its files and data. Cloning its shape works either way."
+        guard let project = sourceProject, !canCopyContent else { return nil }
+        if project.state.isUp {
+            return "Stop \(source) to copy its files and data. Cloning its shape works either way."
+        }
+        let stacks = project.upStacks.map(\.name).joined(separator: ", ")
+        return "Stop \(source)’s running stacks (\(stacks)) to copy its files and data. Cloning its shape works either way."
     }
 
     /// What is wrong with the name as typed, or nil when nothing visibly is.

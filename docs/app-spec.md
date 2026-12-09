@@ -20,8 +20,9 @@ spawn `bardolier`/`docker` at all.
 
 ## 2. Responsibilities (v1)
 
-Create, list, start, stop, delete projects; add/remove services; open a shell;
-reclaim orphaned volumes; close-all + eject. Everything maps 1:1 to a CLI
+Create, list, start, stop, delete projects; add/remove services; start, stop,
+link and remove a project's stacks (§6.1); open a shell; reclaim orphaned
+volumes; close-all + eject. Everything maps 1:1 to a CLI
 command in `cli-spec.md` §6.
 
 ## 3. Non-goals (v1)
@@ -51,8 +52,10 @@ command in `cli-spec.md` §6.
 Projects
   ● myapp            ▸                  ← green=running / grey=stopped
       Stop
+      Stop with stacks                  ← only while one of its stacks runs
       Open shell
       Services…      ▸
+      Stacks… (1 running)               ← only for a project with stacks
       Clone…
       Move to…                          ← only with more than one root
       Open folder in Finder
@@ -95,6 +98,23 @@ shows its host port and a copy-connection action.
   in Reclaim disk. Confirm, naming the service.
 - After any change, show the newly assigned host port.
 
+### 6.1 Stacks panel
+
+One row per stack in `status`'s `projects[].stacks`: a state dot (`partial`
+lists the failed services), a `linked` badge, each port with its host port
+click-to-copy (status gives a stack port no connection hint, and the app
+composes none), and **Start**/**Stop**, **Link**/**Unlink** and **Remove…**.
+
+- Link/Unlink is disabled with a reason while the stack or the dev container
+  runs; it applies at the next start of each. Remove… is disabled the same way
+  for a linked stack while the dev container runs, which holds the network.
+- Remove… confirms, naming the stack and saying its data stays under Reclaim
+  disk.
+- `stack add` and `stack update` stay in the terminal: authoring means reading
+  `STACK_INVALID` and a diff, and the CLI offers no diff preview under `--json`.
+- Plain **Stop** leaves stacks running (the CLI's default); **Stop with stacks**
+  is `down --stacks`.
+
 ## 7. Shell opening
 
 - `bardolier shell <name> --json` returns the container name and the exec argv;
@@ -134,11 +154,12 @@ is nothing to pick:
 - **Also copy its files and data** → `--with-content`, which copies all four
   folders of cli-spec.md §3, the container's home included. The CLI refuses this
   on a running project and a shape clone of that same project succeeds, so a
-  running source disables the CHECKBOX, not the panel, and says why (§11). The
+  running source disables the CHECKBOX, not the panel, and says why (§11). A
+  running stack of the source disables it the same way (`STACK_RUNNING`). The
   app never stops the project to make it available (§6).
 - **Clone** → `bardolier clone … --json`; on success the panel closes and the
   notice names the freshly assigned host ports and, with content, the bytes
-  copied — the two things the user cannot predict.
+  copied — the two things the user cannot predict — plus any `stacks_skipped`.
 
 No confirmation sheet: clone creates and never destroys, so the button is its
 own confirmation.
@@ -155,8 +176,9 @@ content choice, so this is not §8's form — a root picker and a button:
 - **Move** → `bardolier move … --root … --json`. Unlike `clone`'s
   `--with-content`, a running project cannot be moved at all — `PROJECT_RUNNING`
   is a whole-command refusal, not a per-field one — so the panel's one action
-  disables with a reason while the project is up (§11), not a control inside
-  it. The app never stops the project to make it available (§6).
+  disables with a reason while the project or one of its stacks is up (§11),
+  not a control inside it. The app never stops the project to make it
+  available (§6).
 - On success the panel closes and the notice names the destination root and,
   when the move crossed filesystems (`mode: "copy"`), the bytes moved. A no-op
   (`moved: false`) gets its own notice rather than one implying something
@@ -197,6 +219,10 @@ copy is working, same as clone.
      banner failure. Render it once, then dim the menu row with the reason, the
      same treatment a missing archetype Dockerfile gets. No Retry — it would
      fail identically every time.
+2a. On `STACK_RUNNING` (both `down-all` and `eject`), nothing has been stopped.
+   Name `details.stacks` and offer **Stop stacks & eject** (or **Stop stacks &
+   close all**), which repeats the call with `--stacks`. As with the engine, the
+   app never passes it unasked. The success notice lists `stopped_stacks`.
 3. On success, switch the icon to **ejected** ("safe to unplug"). If the payload
    says `docker_stopped`, say so: the engine must be started again before the
    next `up`.
@@ -304,6 +330,10 @@ the contract; it never re-derives it.
 - `PreferencesPanel`'s Updates section (§12) reads `store.updateCheck` and
   calls `store.updateImages()`; the restart list is `status`'s
   `update_pending`, never inferred from versions in Swift.
+- `StacksPanel` (§6.1) renders `status`'s stacks and calls only
+  `store.stack*` → `client.stack*`. `--stacks` reaches `down` only from **Stop
+  with stacks**, and `down-all`/`eject` only from `EjectPanel`'s
+  `ejectPhase.stacksRunning`.
 - `MovePanel` (§8.2) is a root picker and a button — `move` has nothing else to
   decide. Unlike `ClonePanel`, a running source disables the panel's one action
   with a reason rather than one control inside it, and the picker offers only
