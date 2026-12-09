@@ -80,10 +80,14 @@ const IMAGE_NOTES: Readonly<Record<string, readonly string[]>> = {
   ],
 }
 
+/** Read from the Dockerfile's pins (`UV_VERSION`), so it cannot outlive uv in the image. */
+const UV_NOTE =
+  '- Python comes from uv, not a system `python3`: run `uv run python …` or `uv run --script <file>`, and `uv python install <version>` for a specific version. Interpreters install into the shared uv cache, so they survive the container being recreated.'
+
 const TOOL_LABEL: Readonly<Record<string, string>> = {
   NODE_VERSION: 'Node.js',
   COREPACK_VERSION: 'Corepack',
-  UV_VERSION: 'uv (manages Python installs; no system Python)',
+  UV_VERSION: 'uv',
   PLAYWRIGHT_VERSION: 'Playwright (Chromium only)',
   SWIFT_VERSION: 'Swift',
   SWIFTLINT_VERSION: 'SwiftLint',
@@ -241,9 +245,8 @@ export type EnvService = { readonly key: string; readonly definition: CatalogueS
  */
 export function envMd(manifest: ProjectManifest, services: readonly EnvService[], folder = manifest.work_folder): string {
   const { name, archetype } = manifest
-  const toolchain = Object.entries(imageToolchain(manifest.base_image)).map(
-    ([arg, version]) => `- ${TOOL_LABEL[arg] ?? arg}: ${version}`,
-  )
+  const pins = imageToolchain(manifest.base_image)
+  const toolchain = Object.entries(pins).map(([arg, version]) => `- ${TOOL_LABEL[arg] ?? arg}: ${version}`)
   const kit = imagePackages(manifest.base_image)
   const extras = manifest.extra_packages ?? []
   const appPort = ARCHETYPE_APP_PORT[archetype]
@@ -257,6 +260,7 @@ export function envMd(manifest: ProjectManifest, services: readonly EnvService[]
     '## Toolchain',
     '',
     ...toolchain,
+    ...('UV_VERSION' in pins ? [UV_NOTE] : []),
     ...(kit.length > 0 ? [`- OS packages: ${kit.join(', ')}`] : []),
     ...(extras.length > 0 ? [`- Extra apt packages: ${extras.join(', ')}`] : []),
     ...(IMAGE_NOTES[manifest.base_image] ?? []),
@@ -275,9 +279,15 @@ export function envMd(manifest: ProjectManifest, services: readonly EnvService[]
   out.push(
     '## Services',
     '',
-    'Backing services run as sibling containers on one Docker network. **Connect by name**,',
-    'exactly as production would. Any port a service publishes on the host is a debugging',
-    'tap for GUI tools only — never wire application code to `localhost:<port>`.',
+    'Backing services run as sibling containers on one Docker network. Application code reaches',
+    'them **by `name:port` on the network**, exactly as production would — never through a port',
+    'published on the host, which is a debugging tap for GUI tools only. The exceptions:',
+    '',
+    ...(appPort !== undefined
+      ? ['- The dev server: inside the container, `localhost:$PORT` is fine to hit (e.g. with curl); a host browser or native client reaches it through the published port.']
+      : []),
+    ...(extraPorts.length > 0 ? ['- Extra ports (below) are published for a host-side client.'] : []),
+    '- Stacks: a linked stack’s services are reached by name; an unlinked stack’s through `host.docker.internal:<published port>`.',
     '',
   )
   if (services.length > 0) {

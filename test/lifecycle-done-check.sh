@@ -43,8 +43,8 @@ grep -q 'DO NOT EDIT' "$MOUNTED/myapp/docker-compose.yml" \
   && ok "the compose file says it is generated (§9)" || bad "compose file has no generated-file warning"
 grep -q 'xcodebuild\|in the container' "$MOUNTED/myapp/work/myapp/docs/env.md" \
   && ok "seeded env.md carries the archetype boundary note (§10)" || bad "env.md has no boundary note"
-grep -q 'localhost:<port>' "$MOUNTED/myapp/work/myapp/docs/env.md" \
-  && ok "seeded env.md steers away from localhost (§5)" || bad "env.md does not steer away from localhost"
+grep -q 'never through a port' "$MOUNTED/myapp/work/myapp/docs/env.md" \
+  && ok "seeded env.md steers away from host ports (§5)" || bad "env.md does not steer away from host ports"
 
 # Error paths.
 EXISTS="$($BARDOLIER new myapp --archetype web --json 2>/dev/null || true)"
