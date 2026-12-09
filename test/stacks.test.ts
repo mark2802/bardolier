@@ -9,8 +9,9 @@
 
 import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { join, relative } from 'node:path'
 
 import { BardolierError, type ErrorCode } from '../cli/src/errors.ts'
 import { validate } from '../cli/src/schema.ts'
@@ -223,6 +224,137 @@ describe('stack update (phase 43: port retention)', () => {
     const ctx = makeContext(box, composeFor(model, { composeContainers: running }))
     await rejects(runStackUpdate(ctx, { project: 'demo', name: 'prod', file, envFile: undefined, force: true, json: true }), 'STACK_RUNNING')
     await rejects(runStackUpdate(ctx, { project: 'demo', name: 'nope', file, envFile: undefined, force: true, json: true }), 'STACK_NOT_FOUND')
+  })
+})
+
+/** Every file and folder under the root and the config home, with its bytes: what "writes nothing" means. */
+function snapshot(box: Sandbox): Map<string, string> {
+  const seen = new Map<string, string>()
+  const walk = (base: string, dir: string) => {
+    for (const entry of readdirSync(dir).sort()) {
+      const path = join(dir, entry)
+      const key = `${base}:${relative(base, path)}`
+      if (statSync(path).isDirectory()) {
+        seen.set(key, '<dir>')
+        walk(base, path)
+      } else seen.set(key, readFileSync(path, 'base64'))
+    }
+  }
+  walk(box.root, box.root)
+  walk(box.home, box.home)
+  return seen
+}
+
+const sha = (text: string) => createHash('sha256').update(text).digest('hex')
+
+describe('stack add/update --dry-run and --expect (phase 46)', () => {
+  test('add --dry-run writes nothing, holds no port, and reports the hash', async () => {
+    const box = sandbox()
+    const raw = 'services:\n  web: {image: nginx}\n'
+    const model = web(['8080:80'])
+    const ctx = makeContext(box, composeFor(model))
+    await project(ctx, 'demo')
+    const { file } = fixture(box, 'prod', model, raw)
+    const before = snapshot(box)
+
+    const output = await runStackAdd(ctx, { project: 'demo', name: 'prod', file, projectDir: undefined, envFile: undefined, dryRun: true })
+    assert.ok(validate('stack-add', output).valid, validate('stack-add', output).errors.join('\n'))
+    assert.equal(output.dry_run, true)
+    assert.equal(output.file_sha256, sha(raw))
+    assert.deepEqual(output.ports, [])
+    assert.deepEqual(snapshot(box), before)
+
+    // The port the dry run did not hold is still the first one handed out.
+    const real = await runStackAdd(ctx, { project: 'demo', name: 'prod', file, projectDir: undefined, envFile: undefined, expect: output.file_sha256 })
+    assert.equal(real.dry_run, undefined)
+    assert.equal(real.file_sha256, undefined)
+    assert.deepEqual(real.ports.map((p) => p.host_port), [8080])
+  })
+
+  test('add --dry-run reports the same STACK_INVALID problems as the real run', async () => {
+    const box = sandbox()
+    const model: Model = { services: { a: { image: 'x', ports: ['7000'] }, b: { image: 'x', network_mode: 'host' } }, networks: { n: { external: true } } }
+    const ctx = makeContext(box, composeFor(model))
+    await project(ctx, 'demo')
+    const { file } = fixture(box, 'bad', model)
+    const before = snapshot(box)
+    const request = { project: 'demo', name: 'bad', file, projectDir: undefined, envFile: undefined }
+    const dry = await rejects(runStackAdd(ctx, { ...request, dryRun: true }), 'STACK_INVALID')
+    const real = await rejects(runStackAdd(ctx, request), 'STACK_INVALID')
+    assert.deepEqual(dry.details?.problems, real.details?.problems)
+    assert.deepEqual(snapshot(box), before)
+  })
+
+  test('update --dry-run needs no --force under --json, writes nothing, and lists only kept ports', async () => {
+    const box = sandbox()
+    const ctx = makeContext(box, composeFor({ services: { api: { image: 'x', ports: ['8080:8080', '9000:9000'] } } }))
+    await project(ctx, 'demo')
+    const v1 = fixture(box, 'v1', { services: {} }, 'v1\n')
+    await runStackAdd(ctx, { project: 'demo', name: 'prod', file: v1.file, projectDir: undefined, envFile: undefined })
+
+    const next: Model = { services: { api: { image: 'x', ports: ['8080:8080'] }, web: { image: 'y', ports: ['9100:80'] } } }
+    const { file } = fixture(box, 'v2', next, 'v2\n')
+    const env = box.writeFile('src/v2.env', 'TOKEN=t\n')
+    const before = snapshot(box)
+    const output = await runStackUpdate(makeContext(box, composeFor(next)), {
+      project: 'demo', name: 'prod', file, envFile: env, force: false, json: true, dryRun: true,
+    })
+    assert.ok(validate('stack-update', output).valid, validate('stack-update', output).errors.join('\n'))
+    assert.equal(output.dry_run, true)
+    assert.equal(output.updated, false)
+    assert.equal(output.env_replaced, true)
+    assert.match(output.diff, /-v1\n\+v2/)
+    assert.equal(output.file_sha256, sha('v2\n'))
+    assert.deepEqual(output.ports.map((p) => p.host_port), [8080])
+    assert.deepEqual(output.added_ports, [])
+    assert.deepEqual(output.released_ports, [9000])
+    assert.deepEqual(snapshot(box), before)
+  })
+
+  test('update --dry-run reports the same STACK_INVALID problems, and is refused while the stack runs', async () => {
+    const box = sandbox()
+    const good = web(['8080:80'])
+    const ctx = makeContext(box, composeFor(good))
+    await project(ctx, 'demo')
+    await runStackAdd(ctx, { project: 'demo', name: 'prod', file: fixture(box, 'v1', good).file, projectDir: undefined, envFile: undefined })
+
+    const bad = web(['7000'], { network_mode: 'host' })
+    const { file } = fixture(box, 'v2', bad)
+    const request = { project: 'demo', name: 'prod', file, envFile: undefined, force: true, json: true }
+    const dry = await rejects(runStackUpdate(makeContext(box, composeFor(bad)), { ...request, dryRun: true }), 'STACK_INVALID')
+    const real = await rejects(runStackUpdate(makeContext(box, composeFor(bad)), request), 'STACK_INVALID')
+    assert.deepEqual(dry.details?.problems, real.details?.problems)
+
+    const running: ComposeContainer[] = [{ project: 'bardolier_demo-prod', service: 'web', state: 'running', exitCode: null }]
+    await rejects(runStackUpdate(makeContext(box, composeFor(good, { composeContainers: running })), { ...request, dryRun: true }), 'STACK_RUNNING')
+  })
+
+  test('a mismatched --expect is STACK_CHANGED and writes nothing, for add and update', async () => {
+    const box = sandbox()
+    const model = web(['8080:80'])
+    const ctx = makeContext(box, composeFor(model))
+    await project(ctx, 'demo')
+    const { file } = fixture(box, 'prod', model, 'reviewed\n')
+    const preview = await runStackAdd(ctx, { project: 'demo', name: 'prod', file, projectDir: undefined, envFile: undefined, dryRun: true })
+    // The agent edits the file between preview and consent.
+    writeFileSync(file, 'edited\n')
+    const before = snapshot(box)
+    await rejects(runStackAdd(ctx, { project: 'demo', name: 'prod', file, projectDir: undefined, envFile: undefined, expect: preview.file_sha256 }), 'STACK_CHANGED')
+    assert.deepEqual(snapshot(box), before)
+
+    await runStackAdd(ctx, { project: 'demo', name: 'prod', file, projectDir: undefined, envFile: undefined, expect: sha('edited\n') })
+    assert.equal(box.read('demo', 'stacks', 'prod', 'compose.yml'), 'edited\n')
+
+    const v2 = fixture(box, 'v2', model, 'v2\n')
+    const settled = snapshot(box)
+    await rejects(
+      runStackUpdate(ctx, { project: 'demo', name: 'prod', file: v2.file, envFile: undefined, force: true, json: true, expect: sha('v1\n') }),
+      'STACK_CHANGED',
+    )
+    assert.deepEqual(snapshot(box), settled)
+    const updated = await runStackUpdate(ctx, { project: 'demo', name: 'prod', file: v2.file, envFile: undefined, force: true, json: true, expect: sha('v2\n') })
+    assert.equal(updated.updated, true)
+    assert.equal(box.read('demo', 'stacks', 'prod', 'compose.yml'), 'v2\n')
   })
 })
 

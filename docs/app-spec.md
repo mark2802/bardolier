@@ -21,7 +21,7 @@ spawn `bardolier`/`docker` at all.
 ## 2. Responsibilities (v1)
 
 Create, list, start, stop, delete projects; add/remove services; start, stop,
-link and remove a project's stacks (§6.1); open a shell; reclaim orphaned
+link, remove, add and update a project's stacks (§6.1); open a shell; reclaim orphaned
 volumes; close-all + eject. Everything maps 1:1 to a CLI
 command in `cli-spec.md` §6.
 
@@ -103,15 +103,24 @@ shows its host port and a copy-connection action.
 One row per stack in `status`'s `projects[].stacks`: a state dot (`partial`
 lists the failed services), a `linked` badge, each port with its host port
 click-to-copy (status gives a stack port no connection hint, and the app
-composes none), and **Start**/**Stop**, **Link**/**Unlink** and **Remove…**.
+composes none), and **Start**/**Stop**, **Update…**, **Link**/**Unlink** and
+**Remove…**. **Add stack…** is always there, so `Stacks…` is offered for every
+project; its title counts running stacks only when there are some.
 
 - Link/Unlink is disabled with a reason while the stack or the dev container
   runs; it applies at the next start of each. Remove… is disabled the same way
   for a linked stack while the dev container runs, which holds the network.
 - Remove… confirms, naming the stack and saying its data stays under Reclaim
   disk.
-- `stack add` and `stack update` stay in the terminal: authoring means reading
-  `STACK_INVALID` and a diff, and the CLI offers no diff preview under `--json`.
+- **Add stack…** / **Update…** open a form: name (add only), compose file,
+  optional build-from folder under `work/` (add only), optional env file.
+  **Review** runs `--dry-run` and lists `STACK_INVALID`'s problems with their
+  fixes, or the plan: `work_reads` ("the agent can edit these"), kept ports,
+  and for update the diff and whether `stack.env` is replaced. **Add**/**Replace**
+  is enabled only after a clean review of the current fields and sends
+  `--expect <file_sha256>`; `STACK_CHANGED` returns the form to Review. The app
+  never reads the compose file or `stack.env`. Update… is disabled while the
+  stack runs.
 - Plain **Stop** leaves stacks running (the CLI's default); **Stop with stacks**
   is `down --stacks`.
 
@@ -331,7 +340,8 @@ the contract; it never re-derives it.
   calls `store.updateImages()`; the restart list is `status`'s
   `update_pending`, never inferred from versions in Swift.
 - `StacksPanel` (§6.1) renders `status`'s stacks and calls only
-  `store.stack*` → `client.stack*`. `--stacks` reaches `down` only from **Stop
+  `store.stack*` → `client.stack*`; `StackFormPanel` is its add/update form.
+  `--force` reaches `stack update` only alongside `--expect`. `--stacks` reaches `down` only from **Stop
   with stacks**, and `down-all`/`eject` only from `EjectPanel`'s
   `ejectPhase.stacksRunning`.
 - `MovePanel` (§8.2) is a root picker and a button — `move` has nothing else to

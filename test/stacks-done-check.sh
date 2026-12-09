@@ -14,6 +14,11 @@ sandbox
 
 head "Stacks against the real daemon"
 if ! docker_ready; then summary "Stacks"; exit 0; fi
+# `down-all` below removes every running `bardolier-*` container the sandbox doesn't name.
+if host_bardolier_running; then
+  skip "bardolier containers are running on this host — skipping so down-all cannot remove them"
+  summary "Stacks"; exit 0
+fi
 
 PROJECT=bardolier_demo-prod
 BASE=busybox:1.36.1

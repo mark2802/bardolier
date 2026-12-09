@@ -40,7 +40,7 @@ grows to provide it.
   `PORT_UNAVAILABLE`, `VOLUME_IN_USE`, `EJECT_BLOCKED`, `EJECT_NOT_APPLICABLE`,
   `ROOT_UNREADABLE`, `INSUFFICIENT_SPACE`, `DOCKER_UNAVAILABLE`,
   `STACK_EXISTS`, `STACK_NOT_FOUND`, `STACK_INVALID`, `STACK_RUNNING`,
-  `STACK_PARTIAL`; `PROJECT_HAS_STACKS` is reserved, no longer raised (phase 44).
+  `STACK_PARTIAL`, `STACK_CHANGED`; `PROJECT_HAS_STACKS` is reserved, no longer raised (phase 44).
 - **No partial mutation of a running project:** service add/remove, port
   add/remove and deps add/remove require the project stopped and fail
   `PROJECT_RUNNING` otherwise.
@@ -425,10 +425,17 @@ compose"). Compose project `bardolier_<project>-<name>`; every call passes `-p`,
   `env_file`, build context, secret/config file) outside the project folder or
   built from a variable — which also refuses a `docker.sock` bind. Paths inside
   `work/` are allowed and returned as `work_reads`: the agent can write to
-  them. Errors `STACK_EXISTS`, `STACK_INVALID`.
+  them. Errors `STACK_EXISTS`, `STACK_INVALID`, `STACK_CHANGED`.
 - `bardolier stack update <project> <name> --file <f> [--env-file <f>]
   [--force]` — validate, show a unified diff, confirm unless `--force`, replace.
-  Ports per §5. Errors `STACK_RUNNING`, `STACK_NOT_FOUND`, `STACK_INVALID`.
+  Ports per §5. Errors `STACK_RUNNING`, `STACK_NOT_FOUND`, `STACK_INVALID`,
+  `STACK_CHANGED`.
+- Both take `--dry-run` and `--expect <sha256>`. `--dry-run` runs every check
+  the real run does and writes nothing; its output adds `dry_run: true` and
+  `file_sha256`, and like `adopt` never reports a new host port (`ports` lists
+  only those kept). `update --dry-run` needs no `--force`. `--expect` refuses
+  `STACK_CHANGED`, writing nothing, unless the file's bytes still hash to the
+  value given; the bytes hashed are the bytes stored.
 - `bardolier stack up <project> <name>` — nothing starts until: the root is
   mounted (Docker would otherwise create bind sources on the internal disk);
   the file re-validates against the interpolated model; missing images are

@@ -41,7 +41,9 @@ sandbox() { # a root under a temp dir, with its own config file (§8)
 # container the sandbox's manifests don't name — i.e. all of the user's. So a
 # sweep sees the real daemon only when the Docker half is on, and that half
 # refuses to start while the user has anything running.
-sweep() { if [ "${DOCKER_OK:-0}" = "1" ]; then "$@"; else DOCKER_HOST="unix://$TMP/no-docker.sock" "$@"; fi; }
+sweep() { if [ "${DOCKER_OK:-0}" = "1" ]; then "$@"; else no_docker "$@"; fi; }
+# For a call that must be refused before reaching Docker: if the refusal ever breaks, nothing real is swept.
+no_docker() { DOCKER_HOST="unix://$TMP/no-docker.sock" "$@"; }
 
 host_bardolier_running() {
   docker ps --format '{{.Names}}' 2>/dev/null | grep -qE '^bardolier[-_]'

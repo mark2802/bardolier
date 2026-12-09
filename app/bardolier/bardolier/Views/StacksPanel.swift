@@ -4,10 +4,9 @@
 //
 //  A project's hosted compose stacks (app-spec.md §6.1, cli-spec.md §6 Stacks).
 //
-//  It runs stacks; it does not author them. `stack add` and `stack update`
-//  stay in the terminal, where STACK_INVALID's problem list and update's diff
-//  can be read (phase 45). Every control here is one CLI call, every state is
-//  `status`'s, and a disabled control says which container is in the way.
+//  Every control here is one CLI call, every state is `status`'s, and a
+//  disabled control says which container is in the way. Adding and updating
+//  go through `StackFormPanel`'s review (phase 46).
 //
 
 import SwiftUI
@@ -19,10 +18,13 @@ struct StacksPanel: View {
     var back: () -> Void
 
     @State private var confirmation: ConfirmationRequest?
+    @State private var form: StackFormPanel.Mode?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let confirmation {
+            if let form {
+                StackFormPanel(projectName: projectName, mode: form) { self.form = nil }
+            } else if let confirmation {
                 ConfirmationPanel(request: confirmation) { self.confirmation = nil }
             } else {
                 PanelHeader(title: "\(projectName) stacks", back: back)
@@ -43,18 +45,18 @@ struct StacksPanel: View {
                 .padding(.horizontal, 10)
             }
             .frame(maxHeight: 320)
-
-            Text("Add or change a stack with `bardolier stack add` / `stack update`.")
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
         } else {
             Text("This project has no stacks.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .padding(10)
         }
+
+        Button("Add stack…") { form = .add }
+            .controlSize(.small)
+            .disabled(store.isBusy || store.isDegraded)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
 
         if let error = store.lastError {
             ErrorBanner(failure: error) { store.clearError() }
@@ -113,6 +115,10 @@ struct StacksPanel: View {
                     Button("Start") { Task { await store.stackUp(project: projectName, stack: stack.name) } }
                         .disabled(!canMutate)
                 }
+
+                Button("Update…") { form = .update(stack: stack.name) }
+                    .disabled(!canMutate || stack.state.isUp)
+                    .help(stack.state.isUp ? "Stop \(stack.name) to update it." : "Review a new compose file and replace this one.")
 
                 let linkReason = linkBlockedReason(stack, in: project)
                 Button(stack.linked ? "Unlink" : "Link") {

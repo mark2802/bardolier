@@ -48,6 +48,10 @@ export type StackAddOutput = {
   /** Paths the stack resolves inside `work/`: the agent can write to them. */
   work_reads: string[]
   degraded_roots?: OfflineRoot[]
+  /** Present, true, only under `--dry-run`: nothing was written and no port allocated. */
+  dry_run?: true
+  /** Under `--dry-run`: sha256 of the file's bytes, for the real run's `--expect`. */
+  file_sha256?: string
 }
 
 export type StackUpdateOutput = {
@@ -63,6 +67,10 @@ export type StackUpdateOutput = {
   added_ports: StackPortRow[]
   released_ports: number[]
   work_reads: string[]
+  /** Present, true, only under `--dry-run`: nothing was written and no port allocated. */
+  dry_run?: true
+  /** Under `--dry-run`: sha256 of the file's bytes, for the real run's `--expect`. */
+  file_sha256?: string
 }
 
 export type StackUpOutput = {

@@ -48,6 +48,7 @@
             "STACK_INVALID",
             "STACK_RUNNING",
             "STACK_PARTIAL",
+            "STACK_CHANGED",
             "PROJECT_HAS_STACKS",
             "INTERNAL_ERROR"
           ]
