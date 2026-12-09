@@ -54,3 +54,5 @@ depends on them — never inside a plan bullet.
 | Cross-root knowledge while a root is offline | a derived index on the internal disk, rebuilt from the manifests, never authoritative | 2026-09-07 |
 | The agent's working folder | recorded in project.yml as work_folder, one folder name under work/; absent means /work; never inferred from file contents | 2026-10-11 |
 | Arbitrary compose | hosted per project as stacks: the owner's file stored outside the dev container, never rendered or edited; bardolier derives what it changes (ports, storage, labels); all stack data lives under the project on its root; separate network unless the stack opts in, which is not isolation: published ports stay reachable | 2026-12-08 |
+| Native apps (iOS, Android, macOS) | built on the host; no `ios`/`android` archetypes or images | 2026-12-09 |
+| Outside networks | a project may join named external networks; bardolier creates one if missing, never removes it; joining is not isolation | 2026-12-09 |
