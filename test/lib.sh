@@ -37,6 +37,16 @@ sandbox() { # a root under a temp dir, with its own config file (§8)
   trap sandbox_cleanup EXIT
 }
 
+# `down-all` (and `eject`, which runs it) removes every running `bardolier-*`
+# container the sandbox's manifests don't name — i.e. all of the user's. So a
+# sweep sees the real daemon only when the Docker half is on, and that half
+# refuses to start while the user has anything running.
+sweep() { if [ "${DOCKER_OK:-0}" = "1" ]; then "$@"; else DOCKER_HOST="unix://$TMP/no-docker.sock" "$@"; fi; }
+
+host_bardolier_running() {
+  docker ps --format '{{.Names}}' 2>/dev/null | grep -qE '^bardolier[-_]'
+}
+
 sandbox_cleanup() {
   if [ "${DOCKER_OK:-0}" = "1" ]; then
     if [ "${#CONTAINERS[@]}" -gt 0 ]; then docker rm -f "${CONTAINERS[@]}" >/dev/null 2>&1 || true; fi
