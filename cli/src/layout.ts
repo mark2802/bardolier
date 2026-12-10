@@ -205,7 +205,7 @@ function containsFile(path: string, ignore?: (file: string) => boolean): boolean
  * FILES, not directories: `new` and `up` create the bind sources themselves
  * (see above), so an empty `data/postgres` is bardolier's own scaffolding and
  * refusing over it would make an untouched project undeletable. The Spotlight
- * marker, and the attribution default `up` writes
+ * marker, and the agent defaults `up` writes
  * into `home/` while it is unedited (`agent-settings.ts`), are ours for the same reason.
  */
 export function holdsData(dir: string): boolean {

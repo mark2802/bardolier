@@ -241,6 +241,10 @@ ENV PATH=${PATH}:${HOME}/.local/bin
 RUN mkdir -p /state/home && chown -R "${HOST_UID}:${HOST_GID}" /state \
  && usermod -d /state/home "$(getent passwd "${HOST_UID}" | cut -d: -f1)"
 
+# The owner's Claude Code status line (phase 51). Outside $HOME, which is a bind
+# mount; `up` points each project's settings at it. Late, so an edit rebuilds little.
+COPY --chmod=0755 statusline.sh /usr/local/share/bardolier/statusline.sh
+
 USER ${HOST_UID}:${HOST_GID}
 WORKDIR /work
 
