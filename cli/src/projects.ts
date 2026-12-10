@@ -18,6 +18,7 @@ import { parse as parseYaml } from 'yaml'
 import type { Config, RootConfig } from './config.ts'
 import { BardolierError } from './errors.ts'
 import { validate } from './schema.ts'
+import { unknownArchetypeError } from './model/archetype.ts'
 import type { ProjectManifest } from './model/project.ts'
 
 export const MANIFEST_FILENAME = 'project.yml'
@@ -133,6 +134,8 @@ function readManifest(dir: string, name: string): { manifest: ProjectManifest } 
     return { name, dir, reason: `${MANIFEST_FILENAME} is not valid YAML: ${(cause as Error).message}` }
   }
 
+  const unknown = unknownArchetypeError(parsed)
+  if (unknown) return { name, dir, reason: `${MANIFEST_FILENAME}: ${unknown}` }
   const { valid, errors } = validate('project', parsed)
   if (!valid) return { name, dir, reason: `${MANIFEST_FILENAME} does not match the project schema: ${errors.join('; ')}` }
 

@@ -41,7 +41,7 @@
         "additionalProperties": false,
         "required": ["image", "status"],
         "properties": {
-          "image": { "type": "string", "enum": ["bardolier-web", "bardolier-ios", "bardolier-and"] },
+          "image": { "type": "string", "enum": ["bardolier-web"] },
           "status": { "type": "string", "enum": ["updated", "not_built", "unavailable"], "description": "not_built: no local image to refresh; unavailable: no Dockerfile." }
         }
       }
@@ -54,7 +54,7 @@
         "required": ["tag", "base_image", "packages", "projects"],
         "properties": {
           "tag": { "type": "string" },
-          "base_image": { "type": "string", "enum": ["bardolier-web", "bardolier-ios", "bardolier-and"] },
+          "base_image": { "type": "string", "enum": ["bardolier-web"] },
           "packages": { "type": "array", "items": { "type": "string" } },
           "projects": { "type": "array", "items": { "type": "string" }, "description": "Projects on readable roots that start from this image." }
         }

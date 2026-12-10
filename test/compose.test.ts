@@ -137,16 +137,6 @@ describe('compose generation (cli-spec.md §9)', () => {
     assert.ok(!rendered.includes('/tmp'))
   })
 
-  test('a project on an image with no cache declares no named volume at all', () => {
-    // bardolier-ios has no toolchain cache (images.ts); bardolier-web's `uv` cache
-    // would otherwise be the one volume here, so this is the archetype that
-    // isolates the claim: since phase 19 nothing a PROJECT owns is a volume.
-    const ios = manifest('myapp', { archetype: 'ios', base_image: 'bardolier-ios' })
-    const doc = parseYaml(renderCompose({ manifest: ios, catalogue: null })) as Record<string, any>
-    assert.equal(doc.volumes, undefined)
-    assert.deepEqual(Object.keys(doc.services), ['dev'])
-  })
-
   test('attaching services adds no named volume either — the cache is the only one', () => {
     const doc = parseYaml(renderCompose({ manifest: withServices(), catalogue: catalogue(sandbox()) })) as Record<string, any>
     assert.deepEqual(Object.keys(doc.volumes), ['bardolier-uv-cache'])
@@ -298,7 +288,7 @@ describe('the dev-server port', () => {
   test('an archetype that serves nothing publishes nothing', async () => {
     const box = sandbox()
     const ctx = context(box)
-    await runNew(ctx, { name: 'app', archetype: 'ios', services: undefined })
+    await runNew(ctx, { name: 'app', archetype: 'library', services: undefined })
 
     const doc = parseYaml(box.read('app', 'docker-compose.yml') ?? '') as Record<string, any>
     assert.equal(doc.services.dev.ports, undefined)
@@ -338,14 +328,14 @@ describe('the dev-server port', () => {
     const box = sandbox()
     const ctx = context(box)
     await runNew(ctx, { name: 'site', archetype: 'web', services: undefined })
-    await runNew(ctx, { name: 'app', archetype: 'ios', services: undefined })
+    await runNew(ctx, { name: 'app', archetype: 'library', services: undefined })
 
     const status = await collectStatus(ctx)
     assert.ok(validate('status', status).valid, 'status must still match its schema')
     const site = status.projects.find((p) => p.name === 'site')
     const app = status.projects.find((p) => p.name === 'app')
     assert.equal(site?.app_url, 'http://localhost:3000')
-    assert.equal(app?.app_port, null, 'an ios project has no dev server')
+    assert.equal(app?.app_port, null, 'a library project has no dev server')
     assert.equal(app?.app_url, null)
   })
 })

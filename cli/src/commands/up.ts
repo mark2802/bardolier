@@ -16,7 +16,7 @@
  *      a silent remap, which would break saved connection strings.
  *   4. Create the base image's shared toolchain cache volume, if it has one.
  *      The compose file declares it `external` precisely so that Compose does
- *      not claim a volume every android project shares (`images.ts`), which
+ *      not claim a volume every project on the image shares (`images.ts`), which
  *      leaves someone having to make it — and `up` is the only starter.
  *   5. Joined networks (§6 Networks): one with other options than recorded is
  *      refused before step 2; a missing one is created just before step 6.
@@ -34,7 +34,6 @@ import { attachedExtraPorts, extraPortNames } from '../extraports.ts'
 import { createMissingNetworks, joinedDifferences, mismatchError } from '../networks.ts'
 import { attachedPackages, derivedImageTag, writeDerivedDockerfile } from '../deps.ts'
 import { ARCHETYPE_APP_PORT } from '../model/archetype.ts'
-import { IMAGE_PLATFORM } from '../images.ts'
 import { allocateAppPort } from '../allocator.ts'
 import { appUrl } from '../services.ts'
 import type { UpOutput, UpService } from '../model/lifecycle.ts'
@@ -153,7 +152,6 @@ async function ensureDepsImage(ctx: Context, manifest: ProjectManifest): Promise
     context,
     dockerfile,
     args: {},
-    platform: IMAGE_PLATFORM[manifest.base_image] ?? null,
   })
 }
 

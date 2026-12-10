@@ -21,14 +21,12 @@ OLD_NAME="cp""roj"
 OLD_YARD="claude-""yard"
 OLD_ENV="CP""ROJ_"
 OLD_WEB="claude-""web"
-OLD_IOS="claude-""ios"
-OLD_AND="claude-""and"
 
 # Three kinds of legitimate hit, all excluded: this check and the app check
 # name the old strings on purpose, to prove they are gone; the rename's own
 # specs and the retrospective record the history; and .claude/settings.local.json
 # carries an unrelated harness scratch-path.
-HITS="$(grep -rlEi "${OLD_NAME}|${OLD_YARD}|${OLD_ENV}|${OLD_WEB}|${OLD_IOS}|${OLD_AND}" . \
+HITS="$(grep -rlEi "${OLD_NAME}|${OLD_YARD}|${OLD_ENV}|${OLD_WEB}" . \
   --include='*' -I 2>/dev/null \
   | grep -v '^\./node_modules/' \
   | grep -v '^\./\.git/' \

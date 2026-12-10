@@ -83,8 +83,7 @@ RUN set -eux; \
 # under $HOME would simply not exist at runtime.
 #
 # Checksum-verified against the publisher's manifest for whatever version it
-# installs, exactly as swiftlint and the Android SDK are — but unlike them, NOT
-# pinned: `bardolier build` passes the current release as an exact X.Y.Z, so the
+# installs — but unlike the toolchain, NOT pinned: `bardolier build` passes the current release as an exact X.Y.Z, so the
 # cache misses exactly when one is new, and `bardolier update` rebuilds with it
 # (phase 41). Claude Code and OS packages are the two things in here that float,
 # and only when the owner runs `update`; every toolchain stays a fixed ARG.
@@ -150,8 +149,8 @@ RUN set -eux; \
     chown -R "${HOST_UID}:${HOST_GID}" "${home}" /work /cache
 
 # uv's downloaded wheels — and the Python interpreters `uv python install` pulls
-# down — are rebuildable and identical across projects, the same argument as
-# /cache/gradle in bardolier-and (cli/src/images.ts, IMAGE_CACHE): they belong once,
+# down — are rebuildable and identical across projects (cli/src/images.ts,
+# IMAGE_CACHE): they belong once,
 # on the internal disk, not per-project on the SSD. `bardolier up` creates this as a
 # named volume and the generated compose file mounts it at ONE path (IMAGE_CACHE
 # is one volume per image), so the Python install dir is a subdirectory of the
@@ -221,7 +220,7 @@ RUN set -eux; \
 # per project, on the same disk as the project, and no Docker prune can take it.
 #
 # A FIXED path rather than the useradd-derived one, for the same reason
-# /cache/gradle is: HOST_UID may collide with a user the base image already
+# /cache/uv is: HOST_UID may collide with a user the base image already
 # ships, which moves ~, and compose cannot mount anything at a path it cannot
 # predict. Claude Code's config dir then falls under it as $HOME/.claude, which
 # is what makes `claude --continue` resume THIS project rather than whichever

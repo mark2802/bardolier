@@ -23,7 +23,7 @@ docker_ready || true
 
 head "1. Claude Code is in every base image"
 
-for image in bardolier-web bardolier-ios bardolier-and; do
+for image in bardolier-web; do
   DF="cli/images/$image/Dockerfile"
   if grep -q 'ARG CLAUDE_CODE_VERSION=' "$DF" && grep -q 'sha256sum -c -' "$DF"; then
     ok "$image pins and verifies the agent"
@@ -42,12 +42,12 @@ for image in bardolier-web bardolier-ios bardolier-and; do
   fi
 done
 
-# The one constant four things must agree about: images.ts, three Dockerfiles.
+# The one constant images.ts and the Dockerfile must agree about.
 HOME_PATH="$(node --input-type=module -e "
   import { CONTAINER_HOME } from './cli/src/images.ts'
   process.stdout.write(CONTAINER_HOME)
 ")"
-for image in bardolier-web bardolier-ios bardolier-and; do
+for image in bardolier-web; do
   if grep -q "ENV HOME=$HOME_PATH" "cli/images/$image/Dockerfile"; then
     ok "$image sets \$HOME to $HOME_PATH"
   else
@@ -56,17 +56,12 @@ for image in bardolier-web bardolier-ios bardolier-and; do
 done
 
 if [ "$DOCKER_OK" = "1" ]; then
-  for image in bardolier-web bardolier-ios bardolier-and; do
+  for image in bardolier-web; do
     if ! docker image inspect "$image:latest" >/dev/null 2>&1; then
       skip "$image:latest is not built — \`bardolier build\` to check it for real"
       continue
     fi
-    # A scalar, not an array: `set -u` treats an empty array expansion as an
-    # unbound variable, and an empty scalar simply word-splits to nothing.
-    PLATFORM=""
-    [ "$image" = "bardolier-and" ] && PLATFORM="--platform=linux/amd64"
-    # shellcheck disable=SC2086
-    OUT="$(docker run --rm $PLATFORM "$image:latest" \
+    OUT="$(docker run --rm "$image:latest" \
       sh -c 'printf "%s %s %s " "$(claude --version 2>/dev/null | head -1)" "$HOME" "${DISABLE_AUTOUPDATER:-unset}"; command -v git >/dev/null && printf git' 2>/dev/null || true)"
     case "$OUT" in
       *"(Claude Code)"*"$HOME_PATH 1 "*git*) ok "$image runs the agent, at \$HOME=$HOME_PATH, auto-updater off, with git" ;;
@@ -120,9 +115,9 @@ grep -qE '^ *- PORT=3000$' "$COMPOSE" \
   && ok "PORT tells the server which port to bind" \
   || bad "PORT is not set in the container"
 
-$BARDOLIER new p9ios --archetype ios --json >/dev/null
-grep -q 'ports:' "$MOUNTED/p9ios/docker-compose.yml" \
-  && bad "an ios project must publish nothing" \
+$BARDOLIER new p9lib --archetype library --json >/dev/null
+grep -q 'ports:' "$MOUNTED/p9lib/docker-compose.yml" \
+  && bad "a library project must publish nothing" \
   || ok "an archetype that serves nothing publishes nothing"
 
 # The retrofit path: every project that existed before the field.

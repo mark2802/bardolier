@@ -14,8 +14,7 @@ Don't hand-invent the capability per project; a generated file a hand-edit
 never patched — `cli-spec.md` §9).
 
 This guide assumes the project is a **web** archetype migration (a frontend,
-maybe a backend API, maybe backing services) — by far the common case. Where
-something is `ios`/`android`-specific it says so.
+maybe a backend API, maybe backing services) — by far the common case.
 
 ---
 
@@ -67,9 +66,9 @@ Before touching anything, read (don't yet act on):
 
 ### 2. Decide the archetype and the service mapping
 
-- Archetype is `web` unless the project is actually a native mobile client
-  with no web/API half (then see the `ios`/`android` phases instead — this
-  guide doesn't cover that side), or the project has no frontend/dev-server
+- Archetype is `web` unless the project is a native mobile or desktop app
+  with no web/API half — those build on the host, so either leave it
+  there or migrate it as `library` for editing only — or the project has no frontend/dev-server
   at all — a research/analysis codebase, a CLI tool, a batch pipeline, a
   redistributable package — in which case it's `library`: same base image
   and toolchain as `web`, but no `app_port` and nothing published. Most of
@@ -273,7 +272,7 @@ the Simulator/emulator during dev, a third-party webhook sender, a second
 team's service, or a second UI app of the project's own with no proxy
 relationship to the first. `bardolier port add <project> <name>
 --container-port <n>` declares one — independent of archetype, so it also
-covers a `library`/`ios`/`android` project that wants a browser-reachable dev
+covers a `library` project that wants a browser-reachable dev
 tool (a notebook server, a debugger UI) and otherwise publishes nothing at
 all. See `cli-spec.md` §5.1.
 
@@ -297,9 +296,8 @@ all. See `cli-spec.md` §5.1.
   API, one backend process's URL for another) takes the **container** port,
   or the service name for a catalogue service — never the host port, and
   never `localhost` for a sibling container.
-- An interactive dev tool on a `library`/`ios`/`android` project needs a
-  browser to reach it → **use B** the same way; there is no `app_port` to
-  proxy through on those archetypes.
+- An interactive dev tool on a `library` project needs a browser to reach
+  it → **use B** the same way; there is no `app_port` to proxy through.
 
 Don't hand-edit `docker-compose.yml` to add a port — it is regenerated on
 every `up`/service change and a hand-added `ports:` entry is silently lost.

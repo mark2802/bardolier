@@ -23,7 +23,7 @@
       "id": "base_images",
       "title": "Base images",
       "ok": false,
-      "detail": "Missing: bardolier-ios, bardolier-and.",
+      "detail": "Missing: bardolier-web.",
       "remedy": "Run `bardolier build` to build the missing base images."
     },
     {

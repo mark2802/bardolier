@@ -10,7 +10,7 @@
 # own temp root and config, assumes nothing another check left behind, and can
 # be run alone. Order here is cheapest first — the contract and the offline
 # checks, then the ones that want a daemon, then `images`, which builds base
-# images and runs Gradle under emulation and is minutes rather than seconds.
+# images and is minutes rather than seconds.
 set -uo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

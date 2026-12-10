@@ -2,8 +2,7 @@
  * Base images on disk — the other half of the §4.3 archetype map.
  *
  * `model/archetype.ts` says WHICH image an archetype uses; this says whether
- * that image's Dockerfile exists on disk, and on which platform it has to be
- * built and run. "Declared but not written" stays a describable state rather
+ * that image's Dockerfile exists on disk. "Declared but not written" stays a describable state rather
  * than an error: `build` and `doctor` report it, so a Dockerfile that has not
  * been added yet (or was deleted) is explained rather than crashing the CLI.
  */
@@ -22,8 +21,6 @@ export type ImageDefinition = {
   readonly dockerfile: string | null
   /** Build context: the image's own directory. */
   readonly context: string
-  /** Platform the image is pinned to, or null to build and run natively. */
-  readonly platform: string | null
   /** Shared dependency cache this image's toolchain needs, or null. */
   readonly cache: ImageCache | null
 }
@@ -31,9 +28,8 @@ export type ImageDefinition = {
 /**
  * A dependency cache mounted into every dev container built on one image.
  *
- * `volume` is a FIXED name, not a per-project one: the point is that every
- * android project shares one Gradle cache instead of each downloading its own
- * copy of the Android Gradle Plugin. `mount` is an absolute path that does not
+ * `volume` is a FIXED name, not a per-project one: every project on the image
+ * shares one cache instead of each downloading its own copy. `mount` is an absolute path that does not
  * depend on the host user's home directory — HOST_UID may collide with a user
  * the base image already has, which would move `~`.
  */
@@ -43,43 +39,18 @@ export type ImageCache = {
 }
 
 /**
- * The one image that cannot be built for the machine it runs on.
+ * The dependency cache too expensive to keep per project: `uv`'s downloaded
+ * wheels and interpreters (docs/development/phases/11-python-web-toolchain.md).
+ * Under each project's bind mount that cost is paid again by every project, onto
+ * the SSD, the scarce disk; a NAMED VOLUME shared by every container on the
+ * image keeps rebuildable data on the internal disk, next to the image layers.
  *
- * Google publishes the Linux Android SDK build tools — aapt2 above all — for
- * x86_64 only, so on Apple Silicon `bardolier-and` is built and run emulated. It
- * is pinned HERE, in one place, because `build` and the generated compose file
- * must agree: an image built `linux/amd64` and started without the pin either
- * fails to start or silently pulls a different image. Everything else builds
- * for whatever the Mac is.
- */
-export const IMAGE_PLATFORM: Readonly<Partial<Record<BaseImage, string>>> = {
-  'bardolier-and': 'linux/amd64',
-}
-
-/**
- * The one toolchain whose dependency cache is too expensive to keep per project.
- *
- * A Gradle build downloads the Android Gradle Plugin and its transitive world —
- * hundreds of megabytes — before it compiles anything. Kept under the project's
- * bind mount that cost is paid again by every project, and again by every
- * throwaway project a test makes, and it is paid onto the SSD, which is the
- * scarce disk. So it lives in a NAMED VOLUME shared by every `bardolier-and`
- * container: rebuildable data on the internal disk, like the image layers next
- * to it, while the SSD keeps only what is actually the project's.
- *
- * It is declared HERE, in one place, because three things must agree about it:
- * the Dockerfile's `GRADLE_USER_HOME`, the mount the generated compose file
- * writes, and the volume `up` creates before Compose asks for it. The Dockerfile
- * coupling is asserted in `test/images.test.ts` rather than trusted.
- *
- * `bardolier-web` carries the same shape of cache for `uv`'s downloaded wheels
- * (docs/development/phases/11-python-web-toolchain.md) — Python projects migrated onto this
- * archetype pay the same "rebuildable, identical across projects" cost Gradle
- * does, just smaller. `library` shares the image and so shares the cache.
+ * Declared HERE because three things must agree: the Dockerfile's cache path,
+ * the mount compose writes, and the volume `up` creates. The Dockerfile coupling
+ * is asserted in `test/images.test.ts`. `library` shares the image and the cache.
  */
 export const IMAGE_CACHE: Readonly<Partial<Record<BaseImage, ImageCache>>> = {
   'bardolier-web': { volume: 'bardolier-uv-cache', mount: '/cache/uv' },
-  'bardolier-and': { volume: 'bardolier-gradle-cache', mount: '/cache/gradle' },
 }
 
 /**
@@ -101,8 +72,8 @@ export const IMAGE_CACHE: Readonly<Partial<Record<BaseImage, ImageCache>>> = {
  *
  * The value is fixed rather than derived from the image's own user because
  * HOST_UID may collide with a user the base image already ships, which moves
- * `~` — and compose cannot mount a volume at a path it cannot predict. All
- * three Dockerfiles set `ENV HOME` to this and must agree with it
+ * `~` — and compose cannot mount a volume at a path it cannot predict. The
+ * Dockerfile sets `ENV HOME` to this and must agree with it
  * (`test/images.test.ts`).
  */
 export const CONTAINER_HOME = '/state/home'
@@ -130,7 +101,6 @@ export function baseImages(root = imagesRoot()): ImageDefinition[] {
       archetypes: ARCHETYPES.filter((archetype) => ARCHETYPE_BASE_IMAGE[archetype] === image),
       dockerfile: existsSync(dockerfile) ? dockerfile : null,
       context,
-      platform: IMAGE_PLATFORM[image] ?? null,
       cache: IMAGE_CACHE[image] ?? null,
     }
   })
@@ -139,7 +109,7 @@ export function baseImages(root = imagesRoot()): ImageDefinition[] {
 /**
  * The pinned tool versions a base image's Dockerfile declares, as `ARG NAME=default`
  * lines — read, not copied, so `env.md` (`scaffold.ts`) cannot disagree with the
- * image. Only `*_VERSION` and the Android SDK pins; user/arch args are noise, and
+ * image. Only `*_VERSION` pins; user/arch args are noise, and
  * the Claude Code pin is not what a default build installs (the current release).
  */
 export function imageToolchain(image: BaseImage, root = imagesRoot()): Record<string, string> {
@@ -147,7 +117,7 @@ export function imageToolchain(image: BaseImage, root = imagesRoot()): Record<st
   if (!existsSync(file)) return {}
   const found: Record<string, string> = {}
   for (const line of readFileSync(file, 'utf8').split('\n')) {
-    const match = /^ARG\s+((?:[A-Z_]+_VERSION)|ANDROID_PLATFORM|ANDROID_BUILD_TOOLS)=(\S+)/.exec(line)
+    const match = /^ARG\s+([A-Z_]+_VERSION)=(\S+)/.exec(line)
     if (match && match[1] !== 'CLAUDE_CODE_VERSION') found[match[1]!] = match[2]!
   }
   return found

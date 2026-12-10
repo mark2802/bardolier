@@ -15,12 +15,12 @@
     },
     "archetype": {
       "type": "string",
-      "enum": ["web", "ios", "android", "library"]
+      "enum": ["web", "library"]
     },
     "base_image": {
       "type": "string",
       "description": "Resolved from archetype per cli-spec.md §4.3.",
-      "enum": ["bardolier-web", "bardolier-ios", "bardolier-and"]
+      "enum": ["bardolier-web"]
     },
     "work_folder": {
       "type": "string",

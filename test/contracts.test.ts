@@ -89,11 +89,11 @@ describe('status contract (cli-spec.md §7)', () => {
         {
           name: 'idle',
           dir: '/Volumes/ssd/claude-projects/idle',
-          archetype: 'ios',
+          archetype: 'library',
           state: 'stopped',
           services: [],
           dev_container: null,
-          // An `ios` project serves nothing, so §9's dev-server port is null
+          // A `library` project serves nothing, so §9's dev-server port is null
           // rather than absent — the app reads a field, not a maybe-field.
           app_port: null,
           app_url: null,

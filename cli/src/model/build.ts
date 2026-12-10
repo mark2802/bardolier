@@ -21,8 +21,6 @@ export type BuiltImage = {
   dockerfile: string | null
   /** Why it is unavailable; absent on success. */
   reason?: string
-  /** Platform the image is pinned to; absent when it builds for the host's own. */
-  platform?: string
   /** The Claude Code version installed by this build, always `X.Y.Z`: the publisher's current release, resolved at build time, unless `--claude-code-version` named one. Present whenever `status` is `built`; absent for `unavailable`, which never reaches a Docker build. */
   claudeCodeVersion?: string
 }

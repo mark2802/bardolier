@@ -160,8 +160,6 @@ describe('new (cli-spec.md §6, §10)', () => {
     const boundaries: Record<Archetype, string> = {
       web: 'in the container',
       library: 'in the container',
-      ios: 'xcodebuild',
-      android: 'emulator is host-side',
     }
     const postgres = { key: 'postgres', definition: { display: 'PostgreSQL', image: 'postgres:17', container_port: 5432, host_port_base: 5432, mount: '/x', env: { POSTGRES_DB: '{project}' } } }
     for (const archetype of ARCHETYPES) {

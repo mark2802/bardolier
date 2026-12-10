@@ -23,8 +23,8 @@
       "required": ["name", "archetype", "base_image", "dir", "created"],
       "properties": {
         "name": { "type": "string", "minLength": 1 },
-        "archetype": { "type": "string", "enum": ["web", "ios", "android", "library"] },
-        "base_image": { "type": "string", "enum": ["bardolier-web", "bardolier-ios", "bardolier-and"] },
+        "archetype": { "type": "string", "enum": ["web", "library"] },
+        "base_image": { "type": "string", "enum": ["bardolier-web"] },
         "dir": { "type": "string", "minLength": 1 },
         "created": { "type": "string", "format": "date-time" },
         "root": { "type": "string", "minLength": 1, "description": "The configured root's name the clone was created under; the source's unless --root said otherwise." }

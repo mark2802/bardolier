@@ -16,7 +16,7 @@
         "required": ["name", "archetype", "state"],
         "properties": {
           "name": { "type": "string", "minLength": 1 },
-          "archetype": { "type": "string", "enum": ["web", "ios", "android", "library"] },
+          "archetype": { "type": "string", "enum": ["web", "library"] },
           "state": { "type": "string", "enum": ["running", "stopped", "partial"] },
           "root": { "type": "string", "minLength": 1, "description": "The configured root's name this project lives under. Additive." }
         }

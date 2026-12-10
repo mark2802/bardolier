@@ -204,7 +204,7 @@ export const COMMANDS: readonly CommandNode[] = [
     usage: 'new <name> --archetype <a> [--services a,b] [--root <name>]',
     summary: 'Create a project: dir, manifest, compose, work/ data/ local/ home/, seeds in work/<name>/.',
     flags: [
-      { name: '--archetype', arg: '<a>', description: 'web | ios | android | library. Required.' },
+      { name: '--archetype', arg: '<a>', description: 'web | library. Required.' },
       { name: '--services', arg: '<a,b>', description: 'Catalogue keys to attach immediately; ports assigned now.' },
       { name: '--root', arg: '<name>', description: 'Which configured root to create it under. Defaults to the first.' },
     ],
@@ -268,7 +268,7 @@ export const COMMANDS: readonly CommandNode[] = [
     usage: 'adopt <source-path> <name> --archetype <a> [--services a,b] [--root <name>] [--move] [--dry-run]',
     summary: 'Create a project and move an existing, external directory into work/<repo>/, in one step (docs/migration-guide.md).',
     flags: [
-      { name: '--archetype', arg: '<a>', description: 'web | ios | android | library. Required.' },
+      { name: '--archetype', arg: '<a>', description: 'web | library. Required.' },
       { name: '--services', arg: '<a,b>', description: 'Catalogue keys to attach immediately; ports assigned now.' },
       { name: '--root', arg: '<name>', description: 'Which configured root to create it under. Defaults to the first.' },
       { name: '--move', description: 'Delete the source once the copy lands. Default leaves it untouched.' },
@@ -907,7 +907,7 @@ export const COMMANDS: readonly CommandNode[] = [
     usage: 'teardown [--images] [--force]',
     summary: 'Reverse an Install: stop every container, unlink `bardolier`/`bdlr`, forget every root. Project data is never touched.',
     flags: [
-      { name: '--images', description: 'Also remove the base images (bardolier-web, bardolier-ios, bardolier-and). Re-downloadable/rebuildable; left alone by default.' },
+      { name: '--images', description: 'Also remove the base images (bardolier-web). Re-downloadable/rebuildable; left alone by default.' },
       { name: '--force', description: 'Skip the confirmation prompt.' },
     ],
     errors: ['DOCKER_UNAVAILABLE', 'INVALID_ARGUMENT'],

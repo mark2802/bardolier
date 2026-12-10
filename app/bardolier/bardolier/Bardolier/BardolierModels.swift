@@ -53,19 +53,15 @@ nonisolated extension BardolierToken {
     var description: String { rawValue }
 }
 
-/// `web | ios | android | library` — cli-spec.md §4.3.
+/// `web | library` — cli-spec.md §4.3.
 nonisolated struct Archetype: BardolierToken {
     let rawValue: String
     static let web = Archetype(rawValue: "web")
-    static let ios = Archetype(rawValue: "ios")
-    static let android = Archetype(rawValue: "android")
     static let library = Archetype(rawValue: "library")
 
     var display: String {
         switch self {
         case .web: return "Web"
-        case .ios: return "iOS"
-        case .android: return "Android"
         case .library: return "Library"
         default: return rawValue
         }
@@ -801,8 +797,6 @@ nonisolated struct BaseImage: Codable, Hashable, Identifiable, Sendable {
     let dockerfile: String?
     /// Why the image is unavailable; absent on success.
     let reason: String?
-    /// Platform the image is pinned to; absent when it builds for this Mac's own.
-    let platform: String?
     /// The Claude Code version installed by this build, always `X.Y.Z`: the current release unless `--claude-code-version` named one. Present whenever `status` is `built`; absent for `unavailable`.
     let claudeCodeVersion: String?
 

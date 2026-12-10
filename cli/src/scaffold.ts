@@ -49,27 +49,10 @@ const BOUNDARY: Readonly<Record<Archetype, string>> = {
     '`xvfb-run`); a',
     'project\u2019s `@playwright/test` must match the Playwright version above.',
   ].join('\n'),
-  ios: [
-    '**Never run `xcodebuild`, the iOS Simulator, or code signing.** Those are',
-    'macOS-host-only and absent from this container. In here you may edit source,',
-    'run `swiftlint`, and run logic tests. Building the app, running it on a',
-    'simulator or device, and signing are the human’s job on the Mac.',
-    '',
-    'If a task appears to need a host-only step, stop and say so in your summary',
-    'rather than trying to work around the boundary.',
-  ].join('\n'),
-  android: [
-    'Gradle builds and unit tests **run in this container** — use them freely.',
-    '**The emulator is host-side**: never try to launch an AVD, run instrumented',
-    'tests, or drive `adb` against a device from in here. Ask the human to run',
-    'anything that needs the emulator.',
-  ].join('\n'),
 }
 
 const BASE_OS: Readonly<Record<string, string>> = {
   'bardolier-web': 'Debian 13 (trixie-slim) on the official `node` image',
-  'bardolier-ios': 'Ubuntu 24.04 (noble) on the official `swift` image',
-  'bardolier-and': 'Ubuntu 24.04 (noble) on the official `eclipse-temurin` JDK image (linux/amd64)',
 }
 
 /** What a base image adds to `PATH` or the package managers, beyond its pinned versions. */
@@ -89,12 +72,6 @@ const TOOL_LABEL: Readonly<Record<string, string>> = {
   COREPACK_VERSION: 'Corepack',
   UV_VERSION: 'uv',
   PLAYWRIGHT_VERSION: 'Playwright (Chromium only)',
-  SWIFT_VERSION: 'Swift',
-  SWIFTLINT_VERSION: 'SwiftLint',
-  JAVA_VERSION: 'JDK',
-  GRADLE_VERSION: 'Gradle',
-  ANDROID_PLATFORM: 'Android platform',
-  ANDROID_BUILD_TOOLS: 'Android build-tools',
 }
 
 export function claudeMd(name: string): string {

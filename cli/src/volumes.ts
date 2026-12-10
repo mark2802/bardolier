@@ -138,7 +138,7 @@ function claimsFromManifests(ctx: Context): Claims {
   const names = new Map<string, string>()
   for (const project of discovery.projects) {
     // The cache is claimed by the base image, not by any attachment — a bare
-    // android project with no services still builds with it. `projects` is
+    // project with no services still builds with it. `projects` is
     // sorted, so the project named in a VOLUME_IN_USE refusal is stable.
     const cache = cacheFor(project.manifest)
     if (cache && !names.has(cache.volume)) names.set(cache.volume, project.name)

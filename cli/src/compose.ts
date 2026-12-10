@@ -18,7 +18,7 @@
 
 import { stringify as stringifyYaml } from 'yaml'
 import { BardolierError } from './errors.ts'
-import { CONTAINER_HOME, IMAGE_CACHE, IMAGE_PLATFORM } from './images.ts'
+import { CONTAINER_HOME, IMAGE_CACHE } from './images.ts'
 import { CONTAINER_DATA, CONTAINER_LOCAL, CONTAINER_WORK, DATA_DIR, HOME_DIR, LOCAL_DIR, WORK_DIR } from './layout.ts'
 import { ARCHETYPE_APP_PORT } from './model/archetype.ts'
 import { extraPortNames } from './extraports.ts'
@@ -160,10 +160,6 @@ function devNetworks(manifest: ProjectManifest, links: readonly string[]): Compo
 }
 
 function devService(manifest: ProjectManifest): ComposeService {
-  // Present only when the base image is pinned (`bardolier-and`, whose SDK tools
-  // are x86_64-only): the key is absent otherwise, so no existing project's
-  // generated file gains a spurious diff.
-  const platform = IMAGE_PLATFORM[manifest.base_image]
   // Shared across every project on this image, so it is NOT a project volume:
   // `up` creates it and Compose only mounts it (`external: true` below).
   const cache = cacheFor(manifest)
@@ -177,7 +173,6 @@ function devService(manifest: ProjectManifest): ComposeService {
     // The plain base image, or a derived one built at `up` when the project
     // declares extra OS packages (§9's image-selection rule; `deps.ts`).
     image: selectedImage(manifest),
-    ...(platform ? { platform } : {}),
     // The dev container is a place to exec into, not a process to supervise.
     // `up` starts it and it waits; the agent's work happens through `exec`.
     command: ['sleep', 'infinity'],
@@ -281,7 +276,7 @@ export function composeDocument({ manifest, catalogue }: ComposeInput): Record<s
   // deliberately not project-labelled: the toolchain cache is shared
   // by every project on this base image, so Compose must neither create it nor
   // claim it — `external: true` means "mount what `up` already made". Without
-  // that, the first android project's Compose stamps its own project label on
+  // that, the first project's Compose stamps its own project label on
   // the volume and every other one warns about it on every `up`.
   const cache = cacheFor(manifest)
   if (cache) volumes[cache.volume] = { name: cache.volume, external: true }
