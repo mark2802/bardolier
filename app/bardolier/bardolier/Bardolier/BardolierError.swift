@@ -60,6 +60,8 @@ nonisolated struct BardolierErrorCode: BardolierToken {
     static let stackRunning = BardolierErrorCode(rawValue: "STACK_RUNNING")
     static let stackPartial = BardolierErrorCode(rawValue: "STACK_PARTIAL")
     static let stackChanged = BardolierErrorCode(rawValue: "STACK_CHANGED")
+    static let networkClash = BardolierErrorCode(rawValue: "NETWORK_CLASH")
+    static let networkMismatch = BardolierErrorCode(rawValue: "NETWORK_MISMATCH")
     static let projectHasStacks = BardolierErrorCode(rawValue: "PROJECT_HAS_STACKS")
     static let internalError = BardolierErrorCode(rawValue: "INTERNAL_ERROR")
 

@@ -56,6 +56,7 @@ import { collectPortList, renderPortAdd, renderPortList, renderPortRemove, runPo
 import { collectDepsList, renderDepsAdd, renderDepsList, renderDepsRemove, runDepsAdd, runDepsRemove } from './deps.ts'
 import { collectRootList, renderRootAdd, renderRootList, renderRootRemove, runRootAdd, runRootRemove } from './root.ts'
 import { renderInstall, runInstall } from './install.ts'
+import { collectNetworkList, renderNetworkJoin, renderNetworkList, runNetworkJoin } from './network.ts'
 import {
   collectStackList,
   renderStackAdd,
@@ -73,7 +74,7 @@ import {
   runStackUpdate,
 } from './stack.ts'
 
-export const COMMAND_GROUPS = ['Projects', 'Services', 'Ports', 'Stacks', 'Deps', 'Shell', 'Volumes / disk', 'Lifecycle / SSD', 'Roots', 'Images'] as const
+export const COMMAND_GROUPS = ['Projects', 'Services', 'Ports', 'Stacks', 'Networks', 'Deps', 'Shell', 'Volumes / disk', 'Lifecycle / SSD', 'Roots', 'Images'] as const
 export type CommandGroup = (typeof COMMAND_GROUPS)[number]
 
 export type FlagSpec = {
@@ -81,6 +82,8 @@ export type FlagSpec = {
   readonly name: string
   /** Placeholder when the flag takes a value, e.g. `<a>`. Absent = boolean flag. */
   readonly arg?: string
+  /** The flag may be given more than once; its values collect in order. */
+  readonly repeat?: true
   readonly description: string
 }
 
@@ -103,7 +106,7 @@ export type Invocation = {
   /** Positional arguments after the command path. */
   readonly args: readonly string[]
   /** Flags present on the invocation, e.g. `{ force: true, archetype: 'web' }`. */
-  readonly flags: Readonly<Record<string, string | boolean>>
+  readonly flags: Readonly<Record<string, string | boolean | readonly string[]>>
   /**
    * Whether `--json` was given. A command must not RENDER differently for it —
    * that is main.ts's job — but a command that would otherwise prompt has to
@@ -169,6 +172,11 @@ function minArgs(inv: Invocation, command: CommandNode, count: number): string[]
 function stringFlag(inv: Invocation, name: string): string | undefined {
   const value = inv.flags[flagKey(name)]
   return typeof value === 'string' ? value : undefined
+}
+
+function listFlag(inv: Invocation, name: string): string[] {
+  const value = inv.flags[flagKey(name)]
+  return Array.isArray(value) ? [...(value as readonly string[])] : []
 }
 
 function boolFlag(inv: Invocation, name: string): boolean {
@@ -339,7 +347,7 @@ export const COMMANDS: readonly CommandNode[] = [
     flags: [{ name: '--no-shell', description: "Suppress the app's shell-open after start. The CLI never spawns a terminal." }],
     // An unreadable root degrades the app_port retrofit rather than raising
     // ROOT_UNREADABLE — see `allocator.ts`.
-    errors: ['SSD_NOT_MOUNTED', 'PROJECT_NOT_FOUND', 'PROJECT_AMBIGUOUS', 'PORT_UNAVAILABLE', 'DOCKER_UNAVAILABLE'],
+    errors: ['SSD_NOT_MOUNTED', 'PROJECT_NOT_FOUND', 'PROJECT_AMBIGUOUS', 'PORT_UNAVAILABLE', 'NETWORK_MISMATCH', 'DOCKER_UNAVAILABLE'],
     run: async (inv) => {
       const [name] = exactArgs(inv, byPath('up'), 1)
       const ctx = createContext()
@@ -646,6 +654,58 @@ export const COMMANDS: readonly CommandNode[] = [
         run: async (inv) => {
           const [project] = exactArgs(inv, byPath('stack list'), 1)
           return output(await collectStackList(createContext(), project), renderStackList)
+        },
+      },
+    ],
+  },
+
+  // ── Networks ───────────────────────────────────────────────────────────────
+  {
+    path: ['network'],
+    group: 'Networks',
+    usage: 'network <join | list>',
+    summary: "Named outside networks the dev container joins; bardolier creates one if missing, never removes it.",
+    flags: [],
+    errors: [],
+    run: group('network'),
+    children: [
+      {
+        path: ['network', 'join'],
+        group: 'Networks',
+        usage: 'network join <project> <network> [--internal] [--subnet <cidr>] [--alias <name>]... [--off]',
+        summary: 'Record (or replace, or with --off remove) a joined network; applies at the next up.',
+        flags: [
+          { name: '--internal', description: 'The network has no gateway; the dev container keeps its internet through its own.' },
+          { name: '--subnet', arg: '<cidr>', description: 'The IPv4 subnet the network must have. Absent: Docker picks one.' },
+          { name: '--alias', arg: '<name>', repeat: true, description: 'An extra DNS name for the dev container there; repeatable.' },
+          { name: '--off', description: 'Stop joining it. The network itself is left in place.' },
+        ],
+        errors: ['PROJECT_NOT_FOUND', 'PROJECT_AMBIGUOUS', 'PROJECT_RUNNING', 'NETWORK_CLASH', 'NETWORK_MISMATCH', 'INVALID_ARGUMENT'],
+        run: async (inv) => {
+          const [project, network] = exactArgs(inv, byPath('network join'), 2)
+          return output(
+            await runNetworkJoin(createContext(), {
+              project,
+              network,
+              off: boolFlag(inv, '--off'),
+              internal: boolFlag(inv, '--internal'),
+              subnet: stringFlag(inv, '--subnet'),
+              aliases: listFlag(inv, '--alias'),
+            }),
+            renderNetworkJoin,
+          )
+        },
+      },
+      {
+        path: ['network', 'list'],
+        group: 'Networks',
+        usage: 'network list <project>',
+        summary: 'Joined networks, and whether each exists and matches its entry.',
+        flags: [],
+        errors: ['PROJECT_NOT_FOUND', 'PROJECT_AMBIGUOUS'],
+        run: async (inv) => {
+          const [project] = exactArgs(inv, byPath('network list'), 1)
+          return output(await collectNetworkList(createContext(), project), renderNetworkList)
         },
       },
     ],

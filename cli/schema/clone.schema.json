@@ -12,6 +12,11 @@
       "description": "The source's stacks left behind by a shape clone; empty with --with-content. Additive (phase 44).",
       "items": { "type": "string", "pattern": "^[a-z0-9]+$" }
     },
+    "aliases_dropped": {
+      "type": "array",
+      "description": "`<network>/<alias>` for each of the source's network aliases the clone does not take: they would clash. Absent means none (phase 49).",
+      "items": { "type": "string", "minLength": 3 }
+    },
     "project": {
       "type": "object",
       "additionalProperties": false,

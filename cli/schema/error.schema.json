@@ -49,6 +49,8 @@
             "STACK_RUNNING",
             "STACK_PARTIAL",
             "STACK_CHANGED",
+            "NETWORK_CLASH",
+            "NETWORK_MISMATCH",
             "PROJECT_HAS_STACKS",
             "INTERNAL_ERROR"
           ]

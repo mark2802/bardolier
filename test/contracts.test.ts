@@ -602,6 +602,8 @@ describe('command surface (cli-spec.md §6)', () => {
     'install',
     'list',
     'move',
+    'network join',
+    'network list',
     'new',
     'port add',
     'port list',

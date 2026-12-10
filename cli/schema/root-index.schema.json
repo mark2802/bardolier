@@ -38,6 +38,11 @@
                 "host_port": { "type": "integer", "minimum": 1, "maximum": 65535 }
               }
             }
+          },
+          "networks": {
+            "type": "object",
+            "description": "Joined network name → the dev container's aliases on it, so an alias clash is caught while this root is offline.",
+            "additionalProperties": { "type": "array", "items": { "type": "string", "minLength": 1 } }
           }
         }
       }

@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bardolier.local/schema/network-join.schema.json",
+  "title": "bardolier network join output",
+  "description": "A joined network entry after `bardolier network join [--off]`; applies at the next `up`. cli-spec.md §6 (Networks).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["project", "network", "joined", "changed", "internal", "subnet", "aliases"],
+  "properties": {
+    "project": { "type": "string", "minLength": 1 },
+    "network": { "type": "string", "minLength": 1 },
+    "joined": { "type": "boolean" },
+    "changed": { "type": "boolean", "description": "False when the entry already was exactly this." },
+    "internal": { "type": "boolean" },
+    "subnet": { "type": ["string", "null"] },
+    "aliases": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+  }
+}

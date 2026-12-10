@@ -55,6 +55,19 @@ export type ProjectStack = {
   linked?: true
 }
 
+/**
+ * A named Docker network the dev container joins (§6 Networks). It belongs to an
+ * outside Compose project; bardolier creates it with these options if missing, never removes it.
+ */
+export type ProjectNetwork = {
+  /** Absent = false. */
+  internal?: true
+  /** IPv4 CIDR. Absent = Docker picks one, and any is accepted. */
+  subnet?: string
+  /** Extra DNS names for the dev container on this network, sorted. Absent = none. */
+  aliases?: string[]
+}
+
 export type ProjectManifest = {
   name: string
   archetype: Archetype
@@ -94,6 +107,8 @@ export type ProjectManifest = {
   app_port?: number
   /** Hosted compose stacks, keyed by `^[a-z0-9]+$` name. Absent/empty = none. */
   stacks?: Record<string, ProjectStack>
+  /** Joined external networks, keyed by Docker's exact network name. Absent/empty = none. */
+  networks?: Record<string, ProjectNetwork>
   /** RFC 3339 / ISO 8601 UTC timestamp. */
   created: string
 }

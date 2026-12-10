@@ -72,6 +72,10 @@ const EXTENDED_ERROR_CODES = [
   'STACK_PARTIAL',
   /** `stack add`/`update --expect`: the file no longer hashes to the reviewed value; nothing was written. */
   'STACK_CHANGED',
+  /** `network join`: an alias another container on that network already answers to; both sides named. */
+  'NETWORK_CLASH',
+  /** A joined network exists with other options than recorded; `details.differences` lists each. */
+  'NETWORK_MISMATCH',
   /** The command does not yet handle a project that hosts stacks (phase 44). */
   'PROJECT_HAS_STACKS',
   /** Anything that escaped as an unexpected exception. */

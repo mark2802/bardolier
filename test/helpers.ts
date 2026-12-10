@@ -36,6 +36,8 @@ import type {
   DockerImage,
   DockerVolume,
   ExecResult,
+  NetworkInfo,
+  NetworkOptions,
   StackTarget,
 } from '../cli/src/docker.ts'
 import type { Holder, SsdDevice } from '../cli/src/device.ts'
@@ -191,6 +193,8 @@ export type StubDockerOptions = {
   readonly networks?: Readonly<Record<string, Readonly<Record<string, string>>>>
   /** Network names `removeNetwork` refuses, as Docker does for one with attached containers. */
   readonly networksInUse?: readonly string[]
+  /** What `inspectNetwork` reports for a network in `networks`; default: not internal, no subnets. */
+  readonly networkInfo?: Readonly<Record<string, NetworkInfo>>
 }
 
 /** One recorded mutation. */
@@ -210,6 +214,7 @@ export type DockerCall =
   | { readonly kind: 'stackBuild'; readonly target: StackTarget; readonly pull: boolean; readonly noCache: boolean }
   | { readonly kind: 'ensureNetwork'; readonly name: string; readonly labels: Readonly<Record<string, string>> }
   | { readonly kind: 'removeNetwork'; readonly name: string }
+  | { readonly kind: 'createNetwork'; readonly name: string; readonly options: NetworkOptions }
   | { readonly kind: 'stackUp'; readonly target: StackTarget }
   | { readonly kind: 'stackDown'; readonly target: StackTarget; readonly removeLocalImages: boolean }
 
@@ -263,6 +268,7 @@ export function stubDocker(options: StubDockerOptions = {}): StubDocker {
   }
   let composeContainers = [...(options.composeContainers ?? [])]
   const networks = new Map(Object.entries(options.networks ?? {}).map(([name, labels]) => [name, { ...labels }]))
+  const networkInfo = new Map<string, NetworkInfo>(Object.entries(options.networkInfo ?? {}))
   const execScript =
     options.exec ?? (() => ({ code: 1, stdout: '', stderr: 'stubDocker: no exec script configured' }))
 
@@ -361,6 +367,15 @@ export function stubDocker(options: StubDockerOptions = {}): StubDocker {
       if (networks.has(name)) return
       calls.push({ kind: 'ensureNetwork', name, labels })
       networks.set(name, { ...labels })
+    },
+    inspectNetwork: available
+      ? async (name) => (networks.has(name) ? (networkInfo.get(name) ?? { internal: false, subnets: [] }) : null)
+      : fail,
+    async createNetwork(name, options) {
+      requireAvailable(`create network ${name}`)
+      calls.push({ kind: 'createNetwork', name, options })
+      networks.set(name, {})
+      networkInfo.set(name, { internal: options.internal, subnets: options.subnet === null ? ['172.30.0.0/16'] : [options.subnet] })
     },
     async removeNetwork(name) {
       if (!networks.has(name)) return true

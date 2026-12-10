@@ -8,9 +8,9 @@
  *
  *   - One file per ROOT, in a shape `readManifest`/`workspace.ts` cannot
  *     parse — nothing that reads a manifest can mistake this for one.
- *   - It answers exactly three questions: is this name taken anywhere, is
+ *   - It answers exactly four questions: is this name taken anywhere, is
  *     this port taken anywhere, which shared cache volume does an offline
- *     project still claim. Nothing here describes how to run, show, or act
+ *     project still claim, which alias does it hold on a joined network. Nothing here describes how to run, show, or act
  *     on a project — `status`, `up`, `requireProject` never read it.
  *   - It is consulted only for a root `discoverProjects` cannot reach. A
  *     readable root is rescanned and its file rewritten; the manifests
@@ -53,7 +53,7 @@ function indexFile(configPath: string, root: Pick<RootConfig, 'path'>): string {
   return join(indexDir(configPath), `${key}.json`)
 }
 
-/** The three facts this module exists to answer, read off one manifest. */
+/** The facts this module exists to answer, read off one manifest. */
 export function projectionFromManifest(manifest: ProjectManifest): RootIndexProject {
   const ports: RootIndexProject['ports'] = []
   if (typeof manifest.app_port === 'number') ports.push({ service: DEV_SERVER_KEY, host_port: manifest.app_port })
@@ -66,7 +66,10 @@ export function projectionFromManifest(manifest: ProjectManifest): RootIndexProj
     if (typeof port === 'number') ports.push({ service: name, host_port: port })
   }
   for (const { stack, port } of manifestStackPorts(manifest)) ports.push({ service: stackPortHolder(stack, port), host_port: port.host_port })
-  return { name: manifest.name, archetype: manifest.archetype, base_image: manifest.base_image, ports }
+  const projection: RootIndexProject = { name: manifest.name, archetype: manifest.archetype, base_image: manifest.base_image, ports }
+  const networks = Object.keys(manifest.networks ?? {}).sort()
+  if (networks.length > 0) projection.networks = Object.fromEntries(networks.map((n) => [n, [...(manifest.networks?.[n]?.aliases ?? [])]]))
+  return projection
 }
 
 /**

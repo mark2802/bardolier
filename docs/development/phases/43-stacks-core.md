@@ -14,7 +14,7 @@ never edited), `stack.env` (copied from `--env-file`, else empty), `derived.yml`
 ```yaml
 stacks:
   prod:
-    project_dir: evhub          # folder under work/ that relative paths resolve against; absent = the stack folder
+    project_dir: myapp          # folder under work/ that relative paths resolve against; absent = the stack folder
     ports:                      # sorted; one per published port, assigned once, stable for life (§5)
       - { service: api, container_port: 8080, protocol: tcp, host_port: 8080 }
 ```

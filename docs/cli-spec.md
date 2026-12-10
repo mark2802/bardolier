@@ -40,7 +40,7 @@ grows to provide it.
   `PORT_UNAVAILABLE`, `VOLUME_IN_USE`, `EJECT_BLOCKED`, `EJECT_NOT_APPLICABLE`,
   `ROOT_UNREADABLE`, `INSUFFICIENT_SPACE`, `DOCKER_UNAVAILABLE`,
   `STACK_EXISTS`, `STACK_NOT_FOUND`, `STACK_INVALID`, `STACK_RUNNING`,
-  `STACK_PARTIAL`, `STACK_CHANGED`; `PROJECT_HAS_STACKS` is reserved, no longer raised (phase 44).
+  `STACK_PARTIAL`, `STACK_CHANGED`, `NETWORK_CLASH`, `NETWORK_MISMATCH`; `PROJECT_HAS_STACKS` is reserved, no longer raised (phase 44).
 - **No partial mutation of a running project:** service add/remove, port
   add/remove and deps add/remove require the project stopped and fail
   `PROJECT_RUNNING` otherwise.
@@ -158,11 +158,16 @@ extra_ports:              # named ports beyond app_port (§5.1); absent/empty = 
     host_port: 8888
 stacks:                   # hosted compose (§6 Stacks); absent/empty = none
   prod:                   # ^[a-z0-9]+$
-    project_dir: evhub    # folder under work/ relative paths resolve against;
+    project_dir: myapp    # folder under work/ relative paths resolve against;
                           # absent = the stack folder
     ports:                # sorted; one per published port, stable for life (§5)
       - { service: api, container_port: 8080, protocol: tcp, host_port: 8080 }
     linked: true          # shares a network with the dev container; absent = separate
+networks:                 # outside networks the dev container joins (§6 Networks);
+  shared-data:            # sorted; the network's exact name; absent/empty = none
+    internal: true        # absent = false
+    subnet: 10.250.1.0/24 # absent = Docker picks one
+    aliases: [dev-worker] # extra DNS names for the dev container; absent = none
 created: 2026-08-19T10:00:00Z
 ```
 
@@ -390,7 +395,7 @@ All commands accept `--json`. `<name>` is a project; `<svc>` a catalogue key.
 - `bardolier down <name> [--no-handoff] [--stacks]` — stop + remove this project's containers.
   Data persists. Writes the handoff note first (§12) unless `--no-handoff`.
   Stacks keep running unless `--stacks`, which `stack down`s each
-  (`stopped_stacks`).
+  (`stopped_stacks`). A joined network (§6 Networks) is left in place.
 - `bardolier delete <name> [--force] [--purge]` — remove containers, then the
   project dir. Prompts unless `--force`. Releases the project's ports. The
   project's data is INSIDE the directory (§3), so removing the directory
@@ -399,6 +404,7 @@ All commands accept `--json`. `<name>` is a project; `<svc>` a catalogue key.
   `PROJECT_HAS_DATA`, naming what would go and its size; `--purge` is the only
   way through. `--force` governs the prompt, never the data. The unedited
   `home/.claude/settings.json` default `up` writes does not count as data.
+  A joined network is left in place; only the dev container leaves it.
 
 ### Services
 - `bardolier service add <project> <svc>` — attach; assign host port; regenerate
@@ -478,6 +484,32 @@ compose"). Compose project `bardolier_<project>-<name>`; every call passes `-p`,
   naming them) unless `--stacks`. `delete` takes each out of Docker as
   `stack remove` does; `move` and `clone --with-content` refuse while one runs.
 
+### Networks
+Named networks that belong to an outside Compose project, which the dev container
+joins without bardolier hosting that project (`INTENT.md`, "Outside networks").
+- `bardolier network join <project> <network> [--internal] [--subnet <cidr>]
+  [--alias <name>]...` — records or replaces the entry (§4.2); `--off` removes
+  it. Both are refused while the dev container runs (`PROJECT_RUNNING`) and apply
+  at the next `up`. Names starting `bardolier_`, the project's own
+  `bardolier-<project>_default`, and Docker's `bridge`/`host`/`none` are refused
+  (`INVALID_ARGUMENT`). If the network already exists with other options, it is
+  `NETWORK_MISMATCH` now, as at `up`. An alias is checked against every other
+  project that joins the same network, offline roots through their index (§5): a
+  clash with its alias, with `dev`, or with a `bardolier-<p>` container name is
+  `NETWORK_CLASH`, naming both sides. The outside stack's own names can't be
+  seen; `env.md` says so (§10).
+- `bardolier network list <project>` — each entry, whether the network exists
+  (null without Docker), and whether it matches (`differences`).
+- `up` creates a missing network with exactly the recorded options and no
+  labels, so no sweep can match it; one that exists with other options fails
+  `NETWORK_MISMATCH`, naming each option and both values, before anything
+  starts. **No path removes a joined network**, even one bardolier created:
+  not `down`, `delete`, `eject`, `down-all`, `teardown` or `stack remove`.
+  `clone` keeps the entries but drops the aliases (`aliases_dropped`), which
+  would clash. Not isolation: an internal network has no gateway, so the dev
+  container keeps its internet through `default`, and on Docker Desktop any
+  container reaches published host ports through `host.docker.internal`.
+
 ### Deps
 - `bardolier deps add <project> <package...>` — declare one or more apt package
   names; the derived image (§9) is built at the next `up`. Errors
@@ -524,7 +556,7 @@ compose"). Compose project `bardolier_<project>-<name>`; every call passes `-p`,
 - `bardolier down-all [--stacks]` — stop + remove all bardolier containers, across every root.
   Containers don't belong to a root, so this stays global. A running stack
   refuses it (`STACK_RUNNING`) unless `--stacks`, which stops every stack
-  first (`stopped_stacks`).
+  first (`stopped_stacks`). Joined networks stay, here and in `eject`.
 - `bardolier eject [<root> | --all] [--stacks]` — `--stacks` passes to `down-all`. The volume is derived from the named root's
   path (the last ancestor directory sharing its `st_dev`); there is no
   `ssd_volume` key that could disagree with it. `[<root>]` may be omitted only
@@ -608,7 +640,8 @@ compose"). Compose project `bardolier_<project>-<name>`; every call passes `-p`,
   directory).
 - `bardolier teardown [--images] [--force]` — the inverse of the README's
   Install section, minus the one thing it never promised to be reversible:
-  project data. In order — `down-all --stacks`, then every link network; every `bardolier`/`bdlr` link this
+  project data. In order — `down-all --stacks`, then every link network (never a
+  joined one, which carries no label); every `bardolier`/`bdlr` link this
   checkout owns, across every conventional bin directory, the same
   conservatism `install`'s own linking uses (a real file, or a symlink
   pointing elsewhere, is left alone); then the config directory
@@ -777,9 +810,10 @@ Schema stability is the contract. Additive changes only once the app ships.
   (`EJECT_NOT_APPLICABLE`) otherwise; `down-all` is the equivalent in that mode.
 - **The root index**: `<dirname(config.yml)>/root-index/<sha256(root.path)[:12]>.json`
   — one file per root, keyed by path so a rename keeps its history. Holds each
-  project's name, archetype, base image and every host port it holds, the
-  last time that root was readable — never the manifest itself, and never
-  read for anything but §5's uniqueness questions. Disposable: deleting the
+  project's name, archetype, base image, every host port it holds and its
+  joined networks' aliases, the last time that root was readable — never the
+  manifest itself, and never read for anything but §5's uniqueness questions
+  and §6's alias clash. Disposable: deleting the
   directory only costs bardolier its memory of an offline root, exactly the
   state a root that has never been indexed is already in. Written
   write-through at every manifest write and by a full rescan wherever
@@ -796,8 +830,10 @@ Schema stability is the contract. Additive changes only once the app ships.
   A linked stack adds its `bardolier_<project>-<name>_link` network, declared
   `external` on both sides: `dev` lists `default` and each link; `derived.yml`
   adds the link to every stack service, repeating the service's own networks
-  (an override list would otherwise drop the implicit `default`). Absent
-  otherwise, so an unlinked project's file is unchanged.
+  (an override list would otherwise drop the implicit `default`). A joined
+  network (§6 Networks) switches `dev` to the map form — `default`, each link,
+  then each joined network with its `aliases` — and is declared `external: true`
+  with `name:`. Absent otherwise, so a project that links and joins nothing is unchanged.
 - **A stack's `derived.yml`** (§6 Stacks) follows the same "never read back"
   rule, and uses absolute paths only (relative ones resolve against the
   project directory). Per service: `container_name: !reset null`, and
@@ -883,7 +919,9 @@ are filed under that folder.
 - `docs/env.md` — the environment, in terms that reproduce it **without**
   bardolier: base OS, toolchain versions (read from the bundled Dockerfile's
   `ARG` pins, so they cannot drift; not Claude Code's, as builds default to the current release), how to reach Python (through uv, when the image ships it), `extra_packages`, the `/work` `/data` `/local`
-  `$HOME` filesystem, attached services (image, in-network `name:port`, env) and the Services rule with its exceptions, the
+  `$HOME` filesystem, attached services (image, in-network `name:port`, env) and the Services rule with its exceptions,
+  joined networks (options and aliases; names there belong to an outside stack that may be down; `dev` is
+  ambiguous there; not isolation), the
   published dev-server and extra ports as container ports, and the archetype
   boundary. Never a host port (machine-specific), and bardolier appears only in a
   one-line footer linking its repository. Deterministic for a manifest, catalogue

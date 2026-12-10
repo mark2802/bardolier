@@ -186,7 +186,7 @@ async function requireStackStopped(ctx: Context, project: DiscoveredProject, nam
   })
 }
 
-async function requireDevStopped(ctx: Context, project: DiscoveredProject, action: string): Promise<void> {
+export async function requireDevStopped(ctx: Context, project: DiscoveredProject, action: string): Promise<void> {
   const observed = await observeProject(ctx, project.manifest)
   if (observed.state === 'stopped') return
   throw new BardolierError(
