@@ -139,7 +139,7 @@ Source of truth for one project. The compose file is derived from this.
 
 ```yaml
 name: myapp
-archetype: web            # web | ios | android | library
+archetype: web            # web | library
 base_image: bardolier-web    # resolved from archetype
 work_folder: myapp        # where the agent starts and the seeds live (§10);
                           # one folder name under work/; absent = /work
@@ -176,13 +176,12 @@ created: 2026-08-19T10:00:00Z
 | Archetype | Base image   | In-container build?          | Host build step        |
 |-----------|--------------|------------------------------|------------------------|
 | web       | `bardolier-web` | full (Node/Next + Python via `uv`, Playwright, services) | none |
-| ios       | `bardolier-ios` | edit + swiftlint + logic test| Xcode (build/sim/sign) |
-| android   | `bardolier-and` | Gradle build + unit test     | emulator (host)        |
 | library   | `bardolier-web` | full                         | none                   |
 
-That boundary is built into the images: the ios base ships no `xcodebuild`,
-`xcrun` or simulator, the android base no `adb`, so a host-only step cannot be
-attempted in a container by mistake.
+Native mobile and desktop apps have no archetype: they build on the host
+(`INTENT.md`). A manifest naming any other archetype or base image fails
+validation, by field, suggesting `library` for editing in a container; nothing
+converts it.
 
 Every base image also carries **Claude Code** — the agent the whole tool exists
 to host, installed as a standalone binary on a system path rather than under
@@ -205,16 +204,10 @@ later). A project's `@playwright/test` should pin the same version; the dev user
 browsers directory, so a mismatch can `playwright install` its own revision. Chromium only,
 headless or headed under `xvfb-run`.
 
-**`bardolier-and` is built and run as `linux/amd64`.** Google publishes the Linux
-Android SDK build tools (aapt2 above all) for x86_64 only, so on Apple Silicon
-that one image runs emulated. The pin lives in `cli/src/images.ts` and is read by
-both `build` and compose generation (§9), which must agree.
-
-**Shared toolchain caches.** `bardolier-and` sets `GRADLE_USER_HOME=/cache/gradle`,
-a named volume (`bardolier-gradle-cache`); `bardolier-web` sets
-`UV_CACHE_DIR=/cache/uv`, volume `bardolier-uv-cache`, for the Python toolchain it
-gained so an API and its React frontend run in one dev container. `library`
-shares the web image and its cache. Hundreds of megabytes of identical,
+**Shared toolchain cache.** `bardolier-web` sets `UV_CACHE_DIR=/cache/uv`, a named
+volume (`bardolier-uv-cache`), for the Python toolchain it gained so an API and
+its React frontend run in one dev container. `library` shares the web image and
+its cache. Hundreds of megabytes of identical,
 re-downloadable dependencies belong once, on the internal disk beside the image
 layers — not per project on the SSD. Declared as `IMAGE_CACHE` in
 `cli/src/images.ts` and read by compose generation (§9), `up` (which creates the
@@ -282,8 +275,7 @@ A **named** port published from the dev container, independent of archetype —
 archetype; unlike a service it has no catalogue entry, image or data directory.
 Two needs, one mechanism: a mobile client or a second UI app that must reach the
 project's own process directly, and a browser-reachable dev tool (a notebook
-server, a debugger UI) on `library`/`ios`/`android`, which otherwise publish
-nothing at all.
+server, a debugger UI) on `library`, which otherwise publishes nothing at all.
 
 - `bardolier port add <project> <name> --container-port <n>` — the caller states
   the container side and the allocator searches upward from that number, there
@@ -647,7 +639,7 @@ joins without bardolier hosting that project (`INTENT.md`, "Outside networks").
   pointing elsewhere, is left alone); then the config directory
   (`~/.config/bardolier` or `$BARDOLIER_CONFIG`'s directory — `config.yml` and
   the root index both live there). **`--images`** additionally removes the
-  base images present (`bardolier-web`, `bardolier-ios`, `bardolier-and`) —
+  base images present (`bardolier-web`) —
   opt-in, since they are multi-gigabyte but fully re-downloadable (`bardolier
   build` remakes them from scratch), and every image Compose built for a stack;
   left alone by default. Confirms unless
@@ -684,7 +676,7 @@ joins without bardolier hosting that project (`INTENT.md`, "Outside networks").
   `bardolier.claude_code=<X.Y.Z>`. Errors: `INVALID_ARGUMENT` for a malformed
   version, `RELEASE_LOOKUP_FAILED`.
 - `bardolier update` — the only way Claude Code and OS packages move.
-  Toolchains (Swift, Gradle, the Android SDK, uv, Node, …) stay fixed `ARG`
+  Toolchains (Node, uv, Playwright, …) stay fixed `ARG`
   pins and move only by a code change; `up` never checks for or applies an
   update. In order: rebuild every base image that exists locally with
   `--pull --no-cache` and the current release; rebuild, `--no-cache`, the
@@ -858,12 +850,10 @@ Schema stability is the contract. Additive changes only once the app ships.
   `CONTAINER_HOME`. Plus `sleep infinity`. `/data` is read-only because writing
   a live data directory from a second container corrupts it; the service that
   owns one mounts the same bytes read-write.
-- `platform:` only when the archetype's base image is pinned to one architecture
-  (§4.3), so it starts the way `build` built it. The shared cache volume only
-  when the image declares one (§4.3), mounted at the image's own path and
+- The shared cache volume only when the image declares one (§4.3), mounted at the image's own path and
   declared `external: true` — Compose must neither create nor claim what every
   project on that image shares; `up` creates it, labelled `bardolier.role: cache`.
-  Both keys are absent otherwise: an existing project's file must not change.
+  Absent otherwise: an existing project's file must not change.
 - **`$HOME` is the `./home` bind**, at the images' shared `CONTAINER_HOME`.
   `down` removes the container, so a home in its writable layer would lose the
   shell history, the dotfiles and the agent's login on every stop. It is PER

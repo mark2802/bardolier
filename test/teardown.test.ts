@@ -102,14 +102,14 @@ describe('teardown (cli-spec.md §6)', () => {
 
   test('--images removes only the base images present, and none without the flag', async () => {
     const box = sandbox()
-    const docker = stubDocker({ images: ['bardolier-web', 'bardolier-and'] })
+    const docker = stubDocker({ images: ['bardolier-web'] })
 
     const withoutFlag = await runTeardown(makeContext(box, docker), request(), [])
     assert.deepEqual(withoutFlag.images_removed, [])
     assert.deepEqual(docker.calls.filter((c) => c.kind === 'removeImage'), [])
 
     const withFlag = await runTeardown(makeContext(box, docker), request({ images: true }), [])
-    assert.deepEqual([...withFlag.images_removed].sort(), ['bardolier-and', 'bardolier-web'])
+    assert.deepEqual([...withFlag.images_removed].sort(), ['bardolier-web'])
     assert.equal(await docker.images().then((i) => i.length), 0, 'the stub actually forgot them')
   })
 

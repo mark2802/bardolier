@@ -336,7 +336,7 @@ enum BardolierFixtures {
         { "id": "docker", "title": "Docker daemon", "ok": true,
           "detail": "The Docker daemon responded." },
         { "id": "base_images", "title": "Base images", "ok": false,
-          "detail": "Missing: bardolier-ios, bardolier-and.",
+          "detail": "Missing: bardolier-web.",
           "remedy": "Run `bardolier build` to build the missing base images." },
         { "id": "catalogue", "title": "Service catalogue", "ok": true,
           "detail": "cli/defaults/services.yml (bundled) defines 3 services: mongo, postgres, redis." },

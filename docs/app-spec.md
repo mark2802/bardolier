@@ -145,7 +145,7 @@ project; its title counts running stacks only when there are some.
 
 Small modal:
 - **Name** — validated (no spaces; no collision; the app calls `list` to check).
-- **Archetype** — web / iOS / Android / library.
+- **Archetype** — web / library.
 - **Services** — checkbox list from the catalogue (from `bardolier status`/catalogue).
 - **Create** → `bardolier new … --json`; on success the window closes and the menu
   refreshes, showing assigned host ports for any initial services.

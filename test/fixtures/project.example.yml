@@ -1,6 +1,6 @@
 # Fixture mirroring cli-spec.md §4.2 verbatim. Validated by test/contracts.test.ts.
 name: myapp
-archetype: web            # web | ios | android | library
+archetype: web            # web | library
 base_image: bardolier-web    # resolved from archetype
 services:
   postgres:

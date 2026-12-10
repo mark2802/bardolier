@@ -34,10 +34,6 @@ describe('derived-image mechanics (deps.ts)', () => {
     assert.notEqual(derivedImageTag('bardolier-web', ['libnss3']), derivedImageTag('bardolier-web', ['libnss3', 'libatk-bridge2.0-0']))
   })
 
-  test('a different base image gets a different tag for the same packages', () => {
-    assert.notEqual(derivedImageTag('bardolier-web', ['libnss3']), derivedImageTag('bardolier-ios', ['libnss3']))
-  })
-
   test('the Dockerfile confines root to image-build time and switches back', () => {
     const text = derivedDockerfile('bardolier-web', ['libnss3'], 501, 20)
     assert.match(text, /^FROM bardolier-web:latest/)

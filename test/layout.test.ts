@@ -5,6 +5,7 @@
 import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { ARCHETYPES } from '../cli/src/model/archetype.ts'
 import { join } from 'node:path'
 import { parse as parseYaml } from 'yaml'
 
@@ -66,7 +67,7 @@ describe('the project directory’s shape', () => {
         assert.equal(box.exists('myapp', ...where, file), false, `${[...where, file].join('/')} was written`)
       }
     }
-    for (const archetype of ['web', 'ios', 'android', 'library'] as const) {
+    for (const archetype of ARCHETYPES) {
       assert.deepEqual(seededFiles(manifest('myapp', { archetype, work_folder: 'myapp' }), []).map((f) => f.name), ['work/myapp/CLAUDE.md', 'work/myapp/docs/env.md', 'work/myapp/docs/product.md', 'work/myapp/docs/spec.md', 'work/myapp/docs/dev-principles.md', 'work/myapp/docs/architecture.md', 'work/myapp/docs/design.md'])
     }
   })

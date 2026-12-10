@@ -102,8 +102,6 @@
           "type": "string",
           "enum": [
             "web",
-            "ios",
-            "android",
             "library"
           ]
         },

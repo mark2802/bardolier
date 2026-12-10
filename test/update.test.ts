@@ -35,8 +35,6 @@ describe('update (cli-spec.md §6, Images; phase 41)', () => {
     assert.equal(result.claude_code_version, STUB_CLAUDE_CODE)
     assert.deepEqual(result.bases.map((b) => [b.image, b.status]), [
       ['bardolier-web', 'updated'],
-      ['bardolier-ios', 'not_built'],
-      ['bardolier-and', 'not_built'],
     ])
     const [base, ...rest] = builds(docker)
     assert.equal(rest.length, 0)
@@ -53,8 +51,6 @@ describe('update (cli-spec.md §6, Images; phase 41)', () => {
     box.writeProject('beta', manifest('beta', { extra_packages: ['sox'] }))
     box.writeProject('gamma', manifest('gamma', { extra_packages: ['make', 'sox'] }))
     box.writeProject('plain', manifest('plain'))
-    // An iOS project's packages wait: its base was never built here.
-    box.writeProject('ios', manifest('ios', { archetype: 'ios', base_image: 'bardolier-ios', extra_packages: ['sox'] }))
     const docker = stubDocker({ imageInfo: BUILT })
     const result = await runUpdate(makeContext(box, docker))
 
@@ -74,6 +70,16 @@ describe('update (cli-spec.md §6, Images; phase 41)', () => {
       assert.equal(call.request.noCache, true)
       assert.equal(call.request.pull, undefined, 'a derived image FROMs a local base; pulling it would ask a registry')
     }
+  })
+
+  test('a base never built here is not_built, and its projects\' packages wait', async () => {
+    const box = sandbox()
+    box.writeProject('alpha', manifest('alpha', { extra_packages: ['sox'] }))
+    const docker = stubDocker()
+    const result = await runUpdate(makeContext(box, docker))
+    assert.deepEqual(result.bases.map((b) => [b.image, b.status]), [['bardolier-web', 'not_built']])
+    assert.deepEqual(result.derived, [])
+    assert.equal(builds(docker).length, 0)
   })
 
   test('re-pulls each attached service image by its catalogue tag, once', async () => {
@@ -173,7 +179,7 @@ describe('update --check (phase 41)', () => {
     assert.ok(validate('update-check', result).valid)
     assert.equal(result.claude_code_latest, STUB_CLAUDE_CODE)
     assert.deepEqual(result.images[0], { image: 'bardolier-web', present: true, claude_code_version: '2.1.247', built: '2026-10-19T00:00:00Z' })
-    assert.deepEqual(result.images[1], { image: 'bardolier-ios', present: false, claude_code_version: null, built: null })
+    assert.equal(result.images.length, 1)
     assert.equal(docker.calls.length, 0)
   })
 

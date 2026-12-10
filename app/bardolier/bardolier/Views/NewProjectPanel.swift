@@ -36,7 +36,7 @@ struct NewProjectPanel: View {
     /// say why before the call, never so the app can decide instead.
     private static let namePattern = "^[a-z0-9][a-z0-9._-]*$"
 
-    private static let archetypes: [Archetype] = [.web, .ios, .android, .library]
+    private static let archetypes: [Archetype] = [.web, .library]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {

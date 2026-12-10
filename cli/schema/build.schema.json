@@ -16,18 +16,14 @@
         "additionalProperties": false,
         "required": ["image", "archetypes", "status", "dockerfile"],
         "properties": {
-          "image": { "type": "string", "enum": ["bardolier-web", "bardolier-ios", "bardolier-and"] },
+          "image": { "type": "string", "enum": ["bardolier-web"] },
           "archetypes": {
             "type": "array",
-            "items": { "type": "string", "enum": ["web", "ios", "android", "library"] }
+            "items": { "type": "string", "enum": ["web", "library"] }
           },
           "status": { "type": "string", "enum": ["built", "unavailable"] },
           "dockerfile": { "type": ["string", "null"] },
           "reason": { "type": "string", "description": "Why the image is unavailable; absent on success." },
-          "platform": {
-            "type": "string",
-            "description": "Platform the image is pinned to (e.g. linux/amd64); absent when it builds for the host's own architecture."
-          },
           "claudeCodeVersion": {
             "type": "string",
             "description": "The Claude Code version installed by this build, always X.Y.Z: the publisher's current release, resolved at build time, unless --claude-code-version named one. Present whenever status is built; absent for unavailable."

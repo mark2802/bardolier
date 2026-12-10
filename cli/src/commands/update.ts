@@ -21,7 +21,7 @@
 
 import type { Context } from '../context.ts'
 import { BardolierError } from '../errors.ts'
-import { baseImages, CLAUDE_CODE_LABEL, IMAGE_PLATFORM, MANAGED_LABEL } from '../images.ts'
+import { baseImages, CLAUDE_CODE_LABEL, MANAGED_LABEL } from '../images.ts'
 import { attachedPackages, derivedImageTag, writeDerivedDockerfile } from '../deps.ts'
 import { discoverProjects, unreadableRoots, type DiscoveredProject } from '../projects.ts'
 import { attachedKeys } from '../compose.ts'
@@ -62,8 +62,8 @@ export async function runUpdate(ctx: Context): Promise<UpdateOutput> {
   const version = await ctx.releases.latestClaudeCode()
   const discovery = discoverProjects(ctx.config)
 
-  // 1. Bases — only those already built: refreshing an image nobody uses (the
-  //    android one builds under emulation) is cost without benefit.
+  // 1. Bases — only those already built: refreshing an image nobody uses is
+  //    cost without benefit.
   const bases: UpdatedBase[] = []
   const refreshed = new Set<BaseImage>()
   // Previous IDs of everything rebuilt or pulled, removed in step 4. Explicit
@@ -114,7 +114,6 @@ export async function runUpdate(ctx: Context): Promise<UpdateOutput> {
       context,
       dockerfile,
       args: {},
-      platform: IMAGE_PLATFORM[entry.base_image] ?? null,
       labels: { [MANAGED_LABEL]: '1' },
       noCache: true,
     })

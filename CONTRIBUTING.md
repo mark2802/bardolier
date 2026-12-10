@@ -11,7 +11,7 @@ and its own development mirrors that. The original development of this
 project ran with an AI coding agent working from a Linux dev container
 (source, the CLI, tests, the Docker CLI, Node, git) while a human did
 anything macOS-native from the host. You don't have to reproduce that split
-exactly, but two rules hold regardless of how you work:
+exactly, but one rule holds regardless of how you work:
 
 - **Nothing but Xcode edits `app/*.xcodeproj`/`.pbxproj`, and nothing but a
   human (or a host-side script) runs `xcodebuild`, the iOS Simulator, or a
@@ -19,13 +19,9 @@ exactly, but two rules hold regardless of how you work:
   anywhere; the project file and the build itself are host-only. `npm run
   setup:app` (`scripts/build-app.sh`) automates the host half without
   opening Xcode — see the README's Install section.
-- **Android Gradle builds and tests run wherever Node/Docker run**; only the
-  emulator itself is host-side. The same boundary is built into the base
-  images: the `ios` image has no `xcodebuild`/`xcrun`/simulator, the
-  `android` image has no `adb` (`cli-spec.md` §4.3).
 
 If you're pairing with an agent that has its own sandbox or container, tell
-it these two rules explicitly — they override whatever its default tooling
+it this rule explicitly — they override whatever its default tooling
 assumes.
 
 ## Toolchain
@@ -69,8 +65,7 @@ bash test/regression.sh [name...]       # every check, cheapest first, or just t
 **A check is named for what it covers and stands alone.** Each builds its own
 temp root and config (`test/lib.sh`), assumes nothing another check left
 behind, and can run by itself. `contract` is the one that runs `npm test` and
-the typecheck; `images` builds base images and runs Gradle under emulation,
-so it runs last and takes minutes rather than seconds.
+the typecheck; `images` builds base images, so it runs last and takes minutes rather than seconds.
 `BARDOLIER_SKIP_DOCKER=1` and `IMAGES_QUICK=1` skip legs a change can't
 affect; `VERBOSE=1` prints every passing line, not just failures.
 
@@ -95,7 +90,7 @@ one place.
 | `volumes.ts` | orphans, derived and never recorded; knows the shared cache by `bardolier.role: cache` | §6 |
 | `device.ts` (`SsdDevice`) | `isActionableHolder`, `parseDissenter`; `commands/ssd.ts` drives down-all → holders → eject | §6 |
 | `install.ts` | finding and linking `bardolier` onto the host's PATH — the CLI-side half of `BardolierExecutable.swift`'s search | §6 |
-| `images.ts` | `IMAGE_PLATFORM` (`bardolier-and` is amd64), `IMAGE_CACHE` (shared gradle/uv caches), `CONTAINER_HOME` | §4.3, §9 |
+| `images.ts` | `IMAGE_CACHE` (the shared uv cache), `CONTAINER_HOME` | §4.3, §9 |
 | `transfer.ts` | staged copies: `.<name>.incoming`, renamed only once complete; space checked first | §6 |
 | `handoff.ts` | the stop note; every part best-effort, none may fail the `down` | §12 |
 | `cli/images/<image>/Dockerfile` | the three base images, built with `HOST_UID`/`HOST_GID`; Claude Code and OS packages float, only via `update` (`commands/update.ts`) | §4.3, §6 |

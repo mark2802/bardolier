@@ -88,6 +88,14 @@ describe('project discovery (cli-spec.md §3)', () => {
     assert.deepEqual(discovery.invalid.map((p) => p.name), ['bad'])
   })
 
+  test('a retired native archetype is refused by field, suggesting `library` (phase 50)', () => {
+    const box = sandbox()
+    box.writeProject('swifty', { ...manifest('swifty'), archetype: 'ios' })
+    const discovery = discoverProjects(makeContext(box).config)
+    assert.equal(discovery.projects.length, 0)
+    assert.match(discovery.invalid[0]?.reason ?? '', /archetype `ios` is not one of: web, library\..*`library`/)
+  })
+
   test('a manifest whose name disagrees with its directory is invalid', () => {
     const box = sandbox()
     box.writeProject('ondisk', manifest('inyaml'))
@@ -311,7 +319,7 @@ describe('doctor (cli-spec.md §6)', () => {
   test('a healthy environment is all-ok', async () => {
     const box = sandbox()
     box.writeProject('myapp', manifest('myapp', { services: { postgres: { host_port: 5433 } } }))
-    const docker = stubDocker({ images: ['bardolier-web', 'bardolier-ios', 'bardolier-and'] })
+    const docker = stubDocker({ images: ['bardolier-web'] })
     const report = await collectDoctor(makeContext(box, docker))
     assert.equal(report.ok, true, JSON.stringify(report.findings.filter((f) => !f.ok), null, 2))
   })
@@ -343,11 +351,10 @@ describe('doctor (cli-spec.md §6)', () => {
 
   test('names the missing base images', async () => {
     const box = sandbox()
-    const report = await collectDoctor(makeContext(box, stubDocker({ images: ['bardolier-web'] })))
+    const report = await collectDoctor(makeContext(box, stubDocker({ images: [] })))
     const images = finding(report, 'base_images')
     assert.equal(images.ok, false)
-    assert.match(images.detail, /bardolier-ios/)
-    assert.doesNotMatch(images.detail, /bardolier-web/)
+    assert.match(images.detail, /Missing: bardolier-web/)
   })
 
   test('a broken catalogue is a finding, not a crash', async () => {

@@ -15,7 +15,7 @@
  * `latest` is the same build arg every time, so Docker's cache would keep the
  * first install forever. `--claude-code-version <X.Y.Z>` skips the lookup. The
  * Dockerfile checksum-verifies whichever it gets. Every other toolchain version
- * (Swift, Gradle, the Android SDK, …) stays a fixed ARG; refreshing OS packages
+ * (Node, uv, Playwright, …) stays a fixed ARG; refreshing OS packages
  * is `update`'s job (phase 41), not this command's.
  */
 
@@ -87,9 +87,6 @@ export async function runBuild(
       dockerfile: definition.dockerfile,
       claudeCodeVersion: version,
     }
-    // Reported only where it is true, so the common case says nothing about
-    // architecture and the pinned one cannot be missed (`images.ts`).
-    if (definition.platform) built.platform = definition.platform
     images.push(built)
   }
 
@@ -114,7 +111,6 @@ export async function buildBaseImage(
     context: definition.context,
     dockerfile,
     args: { HOST_UID: String(ctx.host.uid), HOST_GID: String(ctx.host.gid), CLAUDE_CODE_VERSION: version },
-    platform: definition.platform,
     labels: { [MANAGED_LABEL]: '1', [CLAUDE_CODE_LABEL]: version },
     ...(refresh ? { pull: true, noCache: true } : {}),
   })
@@ -124,11 +120,10 @@ export function renderBuild(output: BuildOutput): string[] {
   const lines = [`Host identity: uid=${output.uid} gid=${output.gid} (files under /work will be yours)`, '']
   for (const image of output.images) {
     const serves = image.archetypes.join(', ')
-    const platform = image.platform ? `, ${image.platform}` : ''
     const pin = image.claudeCodeVersion ? `, claude-code=${image.claudeCodeVersion}` : ''
     lines.push(
       image.status === 'built'
-        ? `✓ ${image.image}:latest  built  (serves: ${serves}${platform}${pin})`
+        ? `✓ ${image.image}:latest  built  (serves: ${serves}${pin})`
         : `· ${image.image}  skipped  (serves: ${serves}) — ${image.reason ?? 'unavailable'}`,
     )
   }

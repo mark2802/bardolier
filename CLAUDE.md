@@ -59,8 +59,7 @@ create or edit `app/*.xcodeproj`/`.pbxproj`.** Write `.swift` sources into
 `app/`; note new ones in your summary (MANUAL markers in the plan) for a human
 — or `npm run setup:app` (`scripts/build-app.sh`) — to build. This rule
 **overrides any agent tooling or workflow skill**, regardless of what
-container or sandbox you're running in. `CONTRIBUTING.md` has the fuller
-picture, including the Android/Gradle half of the same boundary.
+container or sandbox you're running in.
 
 ## Engineering principles
 

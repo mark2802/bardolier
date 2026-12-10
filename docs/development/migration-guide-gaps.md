@@ -153,7 +153,7 @@ Jupyter/notebook server, a local dashboard, a debugger UI — not a frontend
 dev server, just an interactive process a human wants to point a Mac browser
 at while working.
 
-**Why it didn't work before:** `library` (like `ios`/`android`) published
+**Why it didn't work before:** `library` published
 nothing at all — there was no `app_port` field to reuse, and the `web`
 archetype's single published port was specifically the frontend dev server,
 not a general-purpose slot. This is a different shape from the second-port
@@ -164,6 +164,6 @@ already has one; this is about archetypes that start with *zero*.
 shaped like pure research/analysis code that also pins a notebook server.
 
 **Resolved by:** the same mechanism as the entry above — `extra_ports` is
-archetype-independent, so `bardolier port add` works identically on `library`,
-`ios` and `android` as on `web`; there is no separate "opt-in per archetype"
+archetype-independent, so `bardolier port add` works identically on `library`
+as on `web`; there is no separate "opt-in per archetype"
 flag, because nothing about the port depends on what the archetype serves.
