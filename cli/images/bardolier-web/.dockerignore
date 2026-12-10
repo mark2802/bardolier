@@ -2,3 +2,4 @@
 # nothing else — kept explicit so a stray file can never be pulled into a layer.
 *
 !Dockerfile
+!statusline.sh

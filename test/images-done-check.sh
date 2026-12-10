@@ -174,6 +174,15 @@ if [ -n "$CONTAINER" ]; then
   [ "$CLAUDE_AT" = /usr/local/bin/claude ] && ok "the image's claude wins over a copy in \$HOME/.local/bin" || bad "command -v claude is '$CLAUDE_AT'"
   docker exec "$CONTAINER" sh -c 'rm -f "$HOME/.local/bin/p47-tool" "$HOME/.local/bin/claude"; rm -rf /work/pm'
 
+  # Phase 51: the bundled status line, fed the JSON Claude Code sends, in a git fixture.
+  SL_OUT="$(docker exec "$CONTAINER" sh -c 'rm -rf /tmp/p51 && git init -q -b p51-branch /tmp/p51 \
+    && printf "%s" "{\"model\":{\"display_name\":\"P51Model\"},\"workspace\":{\"current_dir\":\"/tmp/p51\"},\"context_window\":{\"used_percentage\":42}}" \
+    | /usr/local/share/bardolier/statusline.sh; rm -rf /tmp/p51' 2>&1)"
+  case "$SL_OUT" in
+    *P51Model*ctx:42%*) [[ "$SL_OUT" == *p51-branch* ]] && ok "the status line shows model, branch and ctx:" || bad "status line has no branch: $SL_OUT" ;;
+    *) bad "the status line script printed: $SL_OUT" ;;
+  esac
+
   # zsh really starts for the dev user (the argv tests only compare strings).
   if in_c 'test ! -e ~/.zshrc'; then
     ZSH_OUT="$(docker exec "$CONTAINER" zsh -ic 'print -r -- "$(id -u):$ZSH:${+functions[omz]}"' </dev/null 2>&1)"

@@ -901,6 +901,16 @@ describe('delete (cli-spec.md §6)', () => {
     )
   })
 
+  test('a fresh project that has only been up is not refused: the agent defaults are not data', async () => {
+    const box = sandbox()
+    box.writeProject('myapp', manifest('myapp'))
+    await runUp(makeContext(box, stubDocker({ startsAs: [devContainerName('myapp')] })), { name: 'myapp', noShell: false })
+    assert.ok(box.exists('myapp', 'home', '.claude', 'settings.json'), 'up writes the agent defaults')
+
+    const result = await runDelete(makeContext(box, stubDocker()), request('myapp', { force: true }))
+    assert.equal(result.deleted, true)
+  })
+
   test('a project holding data refuses PROJECT_HAS_DATA, and is untouched', async () => {
     const box = sandbox()
     box.writeProject('myapp', withServices())

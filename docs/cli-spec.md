@@ -187,7 +187,7 @@ Every base image also carries **Claude Code** — the agent the whole tool exist
 to host, installed as a standalone binary on a system path rather than under
 `$HOME`, which is a mounted directory (§3, §9) — and the working kit (git,
 ripgrep, jq, curl, make — `env.md` lists the full package set, read from the Dockerfile) and **zsh with oh-my-zsh** (the interactive shell: pinned commit under
-`/usr/local/share`, global `/etc/zsh/zshrc`, history in `$HOME`). Versions: §6, Images.
+`/usr/local/share`, global `/etc/zsh/zshrc`, history in `$HOME`). It bundles the owner's Claude Code status line at `/usr/local/share/bardolier/statusline.sh`, which changes only by `update` (§9). Versions: §6, Images.
 
 `bardolier-web` is **Node 26 on Debian trixie** (`node:<NODE_VERSION>-trixie-slim`, pinned by
 major). It adds **Corepack** (pinned `COREPACK_VERSION`, enabled in the npm-global prefix), so a
@@ -380,8 +380,8 @@ All commands accept `--json`. `<name>` is a project; `<svc>` a catalogue key.
   Brings the project up (app dev container + attached services on one network).
   Validates ports. By default the app-layer opens a shell after; `--no-shell`
   suppresses the app's shell-open (the CLI itself doesn't spawn terminals — it
-  reports the exec command; see §6 shell). The human hint is that same exec, `-w` included. Each `up` also gives `home/.claude/settings.json`
-  `attribution: {commit: "", pr: ""}` if it has no `attribution` key (§9).
+  reports the exec command; see §6 shell). The human hint is that same exec, `-w` included. Each `up` also adds the agent defaults to
+  `home/.claude/settings.json`, each only when its key is absent (§9).
   Its output carries `stale_agent_copy` (a host path) when the project's
   `home/.local/bin/claude` exists (§6 `update`); it is never deleted.
 - `bardolier down <name> [--no-handoff] [--stacks]` — stop + remove this project's containers.
@@ -394,8 +394,9 @@ All commands accept `--json`. `<name>` is a project; `<svc>` a catalogue key.
   destroys it and "keep the data" cannot mean anything — there is no
   `--keep-data`. A project whose `data/`, `home/` or any `stacks/<name>/volumes/` holds anything fails
   `PROJECT_HAS_DATA`, naming what would go and its size; `--purge` is the only
-  way through. `--force` governs the prompt, never the data. The unedited
-  `home/.claude/settings.json` default `up` writes does not count as data.
+  way through. `--force` governs the prompt, never the data. A
+  `home/.claude/settings.json` holding exactly a whole file `up` has written (the
+  attribution-only default or the current one) does not count as data.
   A joined network is left in place; only the dev container leaves it.
 
 ### Services
@@ -861,8 +862,10 @@ Schema stability is the contract. Additive changes only once the app ships.
   working directory and every dev container works in `/work`, so one shared home
   would make `claude --continue` resume whichever project ran last. Being inside
   the project directory attributes it — no label, and `delete` takes it with the
-  folder. `up` gives `home/.claude/settings.json` `attribution: {commit: "", pr: ""}`
-  when it has no `attribution` key, and leaves an existing key alone.
+  folder. `up` gives `home/.claude/settings.json` the agent defaults (attribution, status
+  line), each added only when its key is absent: `attribution: {commit: "", pr: ""}`,
+  and a `statusLine` command running the image's script if it is executable, so an
+  older image shows a blank line rather than an error. A present key is never touched.
 - **`environment:` in Compose's LIST form**, naming the host variables the
   container may inherit (the agent's credentials, git's identity). A bare name
   (no `=`) passes a value through when the environment running `compose up` has
