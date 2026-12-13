@@ -375,6 +375,7 @@ describe('the app can actually find the terminal (app-spec.md §7)', () => {
     // iTerm runs the command as the session's process rather than typing it at
     // a shell, so a guard line there would be a stray command, not a shield.
     assert.match(source, /default profile command \\\(literal\(command\)\)/, 'iTerm must get the command unguarded')
+    assert.match(source, /initial input:\\\(literal\(guarded\(command\) \+ "\\n"\)\)/, 'Ghostty is typed at too (its `command` skips rc files, so no PATH)')
   })
 })
 
