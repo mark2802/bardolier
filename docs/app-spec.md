@@ -331,8 +331,8 @@ the contract; it never re-derives it.
 - `MenuRow` takes a `disabledReason` and serves it as help; `DisabledNotice`
   says it once per group — a dimmed row and an absent row otherwise look the
   same, and with Docker down every mutating item is disabled for one reason.
-- `BardolierTerminal` runs `bardolier shell`'s argv via AppleScript or a
-  `.command` file (§7). It launches no process itself.
+- `BardolierTerminal` runs `bardolier shell`'s argv via AppleScript (Terminal,
+  iTerm, Ghostty) or a `.command` file (§7). It launches no process itself.
 - `ClonePanel` (§8.1) mirrors `NewProjectPanel`, and disables its
   `--with-content` checkbox — with a reason — while the source is running,
   rather than disabling the panel or stopping the project.

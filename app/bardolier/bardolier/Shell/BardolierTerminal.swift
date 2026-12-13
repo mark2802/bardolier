@@ -20,9 +20,9 @@
 //
 //  Two ways to do that, and which one is used depends on the terminal:
 //
-//  * Terminal and iTerm are scriptable and documented, so they get AppleScript
-//    (`do script` / `create window … command`) — the command lands in a normal
-//    window of theirs.
+//  * Terminal, iTerm and Ghostty are scriptable, so they get AppleScript
+//    (`do script` / `create window … command` / `new window with configuration`)
+//    — the command lands in a normal window of theirs.
 //  * Anything else gets an executable `.command` file opened with that app.
 //    Best-effort by design: the terminal the user chose might not handle one,
 //    and if it doesn't, that is reported plainly rather than papered over.
@@ -190,6 +190,22 @@ enum BardolierTerminal {
             tell application "iTerm"
                 activate
                 create window with default profile command \(literal(command))
+            end tell
+            """
+        case "ghostty", "ghostty.app":
+            // Ghostty ≥ 1.3 has a dictionary (the `.command` route made it ask
+            // "allow execution?" every time). `initial input`, not `command`:
+            // `command` skips the user's rc files, so `docker` wasn't on PATH.
+            // Typed like Terminal, so guarded; a tab, like Ghostty's own opens.
+            return """
+            tell application "Ghostty"
+                set cfg to {initial input:\(literal(guarded(command) + "\n"))}
+                if (count of windows) > 0 then
+                    new tab in front window with configuration cfg
+                else
+                    new window with configuration cfg
+                end if
+                activate
             end tell
             """
         default:
